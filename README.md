@@ -41,6 +41,31 @@ Four Claude Code hooks drive one daemon over a Unix socket.
 
 The spoken summary leaves out code blocks, tables, links and URLs. The spoken summary reads a short code span such as `cli.py` as words. The spoken summary drops a long code span. The spoken summary never delays Claude, because every hook exits at once.
 
+```mermaid
+flowchart LR
+    C[Claude Code] -->|hook JSON on stdin| H[speakback hook]
+    H -->|speak, stop, session| S[(Unix socket)]
+    S --> D[Daemon]
+    D --> E[Engine: Kokoro or plugin]
+    E --> W[WAV file]
+    W --> P[mpv]
+    M[Claude Code mod] -->|status --json| D
+    CFG[(config.toml)] --> H
+    CFG --> D
+```
+
+### Repository map
+
+```text
+src/speakback/        the package: CLI, hooks, daemon, engines, checks
+  engines/            the Engine interface and the Kokoro CPU engine
+claude-plugin/        the Claude Code mod: voice band, status entry, /speakback
+plugins/speakback-f5/ the F5 voice cloning plugin, a separate package
+tests/                core tests, with real hook payloads in fixtures/
+scripts/              clean-room.sh, an install test in a throwaway home
+.claude-plugin/       the marketplace entry for the mod
+```
+
 ## Commands
 
 | Command | What it does |
@@ -107,6 +132,14 @@ Start the F5 server with `speakback-f5-server`. Then select the engine for the d
 systemctl --user edit speakback.service    # add: [Service] Environment=SPEAKBACK_ENGINE=f5
 systemctl --user restart speakback.service
 ```
+
+## Limitations
+
+- Linux with systemd user services is the only supported platform.
+- speakback speaks the reply text. It does not filter secrets out of speech.
+- A table without outer pipes, or an unclosed code fence, is spoken as text.
+- Headless `claude -p` runs also trigger speech.
+- The public commands may change before 1.0.0.
 
 ## Troubleshooting
 
