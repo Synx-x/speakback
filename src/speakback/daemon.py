@@ -12,6 +12,30 @@ from speakback.player import Player
 logger = logging.getLogger("speakback.daemon")
 
 
+BAND_TEXT_LIMIT = 48
+
+
+def _band_text(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= BAND_TEXT_LIMIT else text[: BAND_TEXT_LIMIT - 1] + "…"
+
+
+def _duration(wav) -> float | None:
+    import wave
+
+    try:
+        with wave.open(str(wav)) as handle:
+            return round(handle.getnframes() / handle.getframerate(), 1)
+    except Exception:
+        pass
+    try:
+        import soundfile
+
+        return round(soundfile.info(str(wav)).duration, 1)
+    except Exception:
+        return None
+
+
 class Daemon:
     def __init__(
         self,
@@ -30,6 +54,8 @@ class Daemon:
         self._generation = 0
         self._lock = threading.Lock()
         self._closed = threading.Event()
+        self._speaking: dict | None = None
+        self._last: dict | None = None
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
 
@@ -47,11 +73,18 @@ class Daemon:
                 self.lifecycle.session_end(session_id)
             return {"ok": True}
         if kind == "status":
+            with self._lock:
+                speaking = dict(self._speaking) if self._speaking else None
+                last = dict(self._last) if self._last else None
+            if speaking:
+                speaking["elapsed"] = round(time.monotonic() - speaking.pop("started"), 1)
             return {
                 "ok": True,
                 "queued": self._queue.qsize(),
                 "busy": self.player.busy(),
                 "engine": self.engine.name,
+                "speaking": speaking,
+                "last": last,
             }
         return {"ok": False, "error": f"unknown command: {kind}"}
 
@@ -97,15 +130,22 @@ class Daemon:
             wav = self._synthesize(text, voice, engine_name, speed)
             if wav is None:
                 continue
+            shown = _band_text(text)
             try:
                 if not self._current(generation):
                     continue
+                with self._lock:
+                    self._speaking = {"text": shown, "started": time.monotonic(), "duration": _duration(wav)}
                 self.player.play(wav)
                 while self.player.busy() and self._current(generation):
                     time.sleep(0.02)
             except Exception:
                 logger.exception("playback failed for one request")
             finally:
+                with self._lock:
+                    if self._speaking is not None:
+                        self._last = {"text": shown, "at": time.time()}
+                    self._speaking = None
                 wav.unlink(missing_ok=True)
 
     def _engine_for(self, name: str | None) -> Engine:

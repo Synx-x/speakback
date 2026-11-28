@@ -12,7 +12,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="speakback")
     sub = parser.add_subparsers(dest="command", required=True)
     for name in COMMANDS:
-        sub.add_parser(name)
+        cmd = sub.add_parser(name)
+        if name == "status":
+            cmd.add_argument("--json", action="store_true", help="machine-readable status for the band")
     hook = sub.add_parser("hook")
     hook.add_argument("event")
     cfg = sub.add_parser("config", help="show or change settings")
@@ -99,6 +101,30 @@ def _run_daemon() -> int:
     return 0
 
 
+def _status_json() -> int:
+    import os
+
+    from speakback import config, protocol
+
+    values, error = config.load()
+    try:
+        data = protocol.send({"cmd": "status"})
+    except protocol.DaemonUnavailable:
+        data = {"ok": False, "down": True, "speaking": None, "last": None, "queued": 0}
+    data.update({
+        "muted": values["muted"],
+        "muted_here": config.is_muted(values, os.getcwd()),
+        "config_error": error,
+        "band": values["band"],
+        "voice": values["voice"] or "default",
+        "engine_setting": values["engine"],
+        "speed": values["speed"],
+        "sentences": values["sentences"],
+    })
+    print(json.dumps(data))
+    return 0
+
+
 def _status() -> int:
     from speakback import protocol
 
@@ -118,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         return _run_daemon()
     if args.command == "status":
-        return _status()
+        return _status_json() if args.json else _status()
     if args.command == "config":
         return _config_command(args)
     if args.command in ("mute", "unmute"):

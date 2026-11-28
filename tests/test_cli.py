@@ -15,6 +15,7 @@ def test_each_subcommand_parses(monkeypatch):
     monkeypatch.setattr(checks, "speak_test", lambda env: True)
     monkeypatch.setattr(checks, "uninstall", lambda env: [])
     monkeypatch.setattr(cli, "_status", lambda: 0)
+    monkeypatch.setattr(cli, "_status_json", lambda: 0)
     for name in ["install", "repair", "doctor", "run", "status", "uninstall"]:
         assert main([name]) == 0
     assert main(["hook", "Stop"]) == 0
@@ -106,3 +107,20 @@ def test_mute_here_mutes_the_current_directory(monkeypatch, tmp_path):
     assert config.is_muted(config.load()[0], str(tmp_path))
     assert cli.main(["unmute", "--here"]) == 0
     assert not config.is_muted(config.load()[0], str(tmp_path))
+
+
+def test_status_json_when_daemon_down(monkeypatch, tmp_path, capsys):
+    import json
+
+    from speakback import cli, config
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    config.mute(tmp_path)
+    assert cli.main(["status", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["ok"] is False
+    assert data["down"] is True
+    assert data["muted_here"] is True
+    assert data["config_error"] is None
+    assert data["band"] == "auto"

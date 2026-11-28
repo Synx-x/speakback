@@ -147,3 +147,68 @@ def test_daemon_resolves_engine_per_request(fake_player):
         assert default.calls == []
     finally:
         instance.shutdown()
+
+
+def _write_wav(path, seconds):
+    import wave
+
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * int(8000 * seconds))
+
+
+class HoldingPlayer:
+    def __init__(self):
+        import threading
+
+        self.release = threading.Event()
+        self.played = []
+
+    def play(self, wav):
+        self.played.append(wav)
+
+    def stop(self):
+        self.release.set()
+
+    def busy(self):
+        return bool(self.played) and not self.release.is_set()
+
+
+def test_status_reports_current_speech_progress_and_last(tmp_path):
+    from speakback.daemon import Daemon
+
+    class WavEngine:
+        name = "wav"
+
+        def available(self):
+            return True, ""
+
+        def synthesize(self, text, voice, speed=1.0):
+            path = tmp_path / "a.wav"
+            _write_wav(path, 2.0)
+            return path
+
+    player = HoldingPlayer()
+    instance = Daemon(WavEngine(), player)
+    long_text = "This reply is quite long and keeps going well past the band limit."
+    try:
+        instance.handle({"cmd": "speak", "text": long_text, "voice": None})
+        deadline = time.monotonic() + 3
+        while not instance.handle({"cmd": "status"})["speaking"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        speaking = instance.handle({"cmd": "status"})["speaking"]
+        assert speaking["text"] == long_text[:47] + "…"
+        assert speaking["duration"] == 2.0
+        assert 0 <= speaking["elapsed"] < 2.0
+        player.release.set()
+        deadline = time.monotonic() + 3
+        while instance.handle({"cmd": "status"})["speaking"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        status = instance.handle({"cmd": "status"})
+        assert status["speaking"] is None
+        assert status["last"]["text"] == long_text[:47] + "…"
+        assert status["last"]["at"] > 0
+    finally:
+        instance.shutdown()
