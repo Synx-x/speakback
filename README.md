@@ -54,6 +54,36 @@ The spoken summary leaves out code blocks, tables, links and URLs. The spoken su
 
 `repair` never deletes models or voices. It refuses to edit a `settings.json` that is not valid JSON, and says why.
 
+## Voice band and /speakback
+
+The `claude-plugin/` folder is a Claude Code mod. The mod draws a band above the prompt while speech plays, and a short entry in the status line. The mod also adds the `/speakback` command. Install it inside Claude Code:
+
+```text
+/plugin install speakback --marketplace Synx-x/speakback
+```
+
+The band shows only while something needs you, in the same style as other bands:
+
+```text
+┌ speaking "speakback is now live on this machine…"   ●●●○○ 2s/4s
+│ next     1 queued · type to stop
+└ voice    kokoro · af_heart · 1x · 3 sentences
+```
+
+| Command | What it does |
+| --- | --- |
+| `/speakback` | Shows whether the daemon runs. |
+| `/speakback mute [here]` | Mutes speech everywhere, or only in this project. |
+| `/speakback unmute [here]` | Turns speech back on. |
+| `/speakback voice <name>` | Picks a voice for the current engine. |
+| `/speakback engine kokoro\|f5` | Picks the engine. |
+| `/speakback length <sentences> [chars]` | Sets how much of each reply is spoken. |
+| `/speakback speed <0.5-2.0>` | Sets the speaking rate. |
+| `/speakback band auto\|on\|off` | Shows the band while active, always, or never. |
+| `/speakback doctor` / `repair` | Checks the install, or fixes it. |
+
+The same settings live in `~/.config/speakback/config.toml`. The `speakback config`, `speakback mute` and `speakback unmute` commands edit them from a shell. A change applies to the next reply.
+
 ## Plugins
 
 An engine plugin registers a class in the `speakback.engines` entry-point group. The class has a `name`, an `available()` method that returns `(ok, reason)`, and `synthesize(text, voice)`, which returns a WAV path. When a plugin engine is unavailable, speakback falls back to Kokoro.

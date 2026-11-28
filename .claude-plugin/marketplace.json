@@ -1,0 +1,5 @@
+{
+  "name": "speakback",
+  "owner": { "name": "Synx-x" },
+  "plugins": [{ "name": "speakback", "source": "./claude-plugin" }]
+}
