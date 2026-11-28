@@ -1,0 +1,25 @@
+[project]
+name = "speakback-f5"
+version = "0.1.0"
+description = "F5-TTS voice cloning engine for speakback. Needs an NVIDIA GPU with at least 4 GB."
+requires-python = ">=3.12"
+dependencies = ["speakback"]
+
+[project.optional-dependencies]
+server = [
+    "f5-tts>=1.1.18",
+    "numpy<2",
+    "soundfile>=0.13.1",
+    "torch>=2.4",
+    "torchaudio>=2.4",
+]
+
+[project.entry-points."speakback.engines"]
+f5 = "speakback_f5.engine:F5Engine"
+
+[project.scripts]
+speakback-f5-server = "speakback_f5.server:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"

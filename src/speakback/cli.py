@@ -28,13 +28,14 @@ def _read_payload() -> dict:
 
 def _run_daemon() -> int:
     import logging
+    import os
 
-    from speakback.daemon import Daemon, serve_daemon
-    from speakback.engines.kokoro import KokoroEngine
+    from speakback import daemon, plugins
     from speakback.player import MpvPlayer
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    serve_daemon(Daemon(KokoroEngine(), MpvPlayer()))
+    engine = plugins.select_engine(os.environ.get("SPEAKBACK_ENGINE"))
+    daemon.serve_daemon(daemon.Daemon(engine, MpvPlayer()))
     return 0
 
 

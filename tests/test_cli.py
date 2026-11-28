@@ -66,3 +66,15 @@ def test_doctor_exit_code_comes_from_checks(monkeypatch):
 
     monkeypatch.setattr(checks, "doctor", lambda c: 1)
     assert cli.main(["doctor"]) == 1
+
+
+def test_run_uses_the_engine_named_in_speakback_engine(monkeypatch):
+    from speakback import cli, daemon, plugins
+
+    chosen = {}
+    monkeypatch.setenv("SPEAKBACK_ENGINE", "f5")
+    monkeypatch.setattr(plugins, "select_engine", lambda name: chosen.setdefault("name", name) and object())
+    monkeypatch.setattr(daemon, "serve_daemon", lambda d: chosen.setdefault("served", True))
+    monkeypatch.setattr(daemon.Daemon, "__init__", lambda self, engine, player, lifecycle=None: None)
+    assert cli._run_daemon() == 0
+    assert chosen == {"name": "f5", "served": True}
