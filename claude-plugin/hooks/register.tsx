@@ -45,6 +45,7 @@ const watcher = {
   timer: undefined as { cancel: () => void } | undefined,
   watchUntil: 0,
   downSince: 0,
+  isStatusSet: false,
 }
 
 async function cli($: EngineInterface, args: string[]) {
@@ -84,7 +85,15 @@ async function poll($: EngineInterface): Promise<VoiceStatus> {
   const now = await $.clock.now()
   const next = await readStatus($, now)
   await update($, status, () => next)
-  $.ui.status(statusText(next))
+  // The status line is shared: write only our own text, and clear only what we wrote.
+  const text = statusText(next)
+  if (text !== undefined) {
+    $.ui.status(text)
+    watcher.isStatusSet = true
+  } else if (watcher.isStatusSet) {
+    $.ui.status(undefined)
+    watcher.isStatusSet = false
+  }
   const settling = watcher.downSince > 0 && !next.down
   const keepWatching = isActive(next) || now < watcher.watchUntil || settling
   if (keepWatching && !watcher.timer) {

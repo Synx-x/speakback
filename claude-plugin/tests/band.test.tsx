@@ -71,3 +71,46 @@ test('a bad subcommand returns usage without running anything', async ($, on) =>
   expect(text).toContain('Usage: /speakback')
   expect(ran.filter(argv => !argv.includes('--json'))).toEqual([])
 })
+
+function stubCli(on: any, current: { value: unknown }) {
+  on('process.run', () => ({
+    value: { exitCode: 0, stdout: JSON.stringify(current.value), stderr: '' },
+  }))
+}
+
+test('an idle daemon never touches the status line another plugin owns', async ($, on) => {
+  const calls: (string | undefined)[] = []
+  on('ui.status', (_, e) => {
+    calls.push(e.text)
+    return { value: undefined } as never
+  })
+  mock.clock(on)
+  stubCli(on, { value: { ...SPEAKING, speaking: null } })
+  on('session.start', (_, e) => ({ value: { cwd: e.cwd }, cwd: e.cwd }) as never)
+  on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'speakback', args: '', origin: { kind: 'composer' }, presentation: {} } as never)
+  expect(calls).toEqual([])
+})
+
+test('the entry is set while speaking and cleared once afterwards', async ($, on) => {
+  const calls: (string | undefined)[] = []
+  on('ui.status', (_, e) => {
+    calls.push(e.text)
+    return { value: undefined } as never
+  })
+  mock.clock(on)
+  const current = { value: SPEAKING as unknown }
+  stubCli(on, current)
+  on('session.start', (_, e) => ({ value: { cwd: e.cwd }, cwd: e.cwd }) as never)
+  on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  const run = () =>
+    $.command.run({ command: 'speakback', args: '', origin: { kind: 'composer' }, presentation: {} } as never)
+  await run()
+  current.value = { ...SPEAKING, speaking: null }
+  await run()
+  await run()
+  const changes = calls.filter((text, i) => i === 0 || text !== calls[i - 1])
+  expect(changes).toEqual(['speakback: speaking 1s/4s', undefined])
+})
