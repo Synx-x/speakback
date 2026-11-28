@@ -1,0 +1,75 @@
+import json
+
+import pytest
+
+from speakback.settings import EVENTS, SettingsError, install_hooks, remove_hooks
+
+OTHER_HOOK = {"hooks": [{"type": "command", "command": "python3 my_own_hook.py"}]}
+
+
+def commands(settings, event):
+    return [
+        h["command"]
+        for group in settings.get("hooks", {}).get(event, [])
+        for h in group.get("hooks", [])
+    ]
+
+
+def test_install_adds_all_four_hooks(tmp_path):
+    path = tmp_path / "settings.json"
+    install_hooks(path)
+    settings = json.loads(path.read_text())
+    for event in EVENTS:
+        assert f"speakback hook {event}" in commands(settings, event)
+
+
+def test_install_keeps_existing_hooks_and_keys_and_backs_up(tmp_path):
+    path = tmp_path / "settings.json"
+    original = {"model": "opus", "hooks": {"Stop": [OTHER_HOOK]}}
+    path.write_text(json.dumps(original))
+    install_hooks(path)
+    settings = json.loads(path.read_text())
+    assert settings["model"] == "opus"
+    assert "python3 my_own_hook.py" in commands(settings, "Stop")
+    backups = list(tmp_path.glob("settings.json.speakback-bak-*"))
+    assert len(backups) == 1
+    assert json.loads(backups[0].read_text()) == original
+
+
+def test_install_is_idempotent(tmp_path):
+    path = tmp_path / "settings.json"
+    install_hooks(path)
+    assert install_hooks(path) == []
+    settings = json.loads(path.read_text())
+    assert commands(settings, "Stop").count("speakback hook Stop") == 1
+
+
+def test_invalid_json_is_refused_and_file_untouched(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("{not json")
+    with pytest.raises(SettingsError):
+        install_hooks(path)
+    assert path.read_text() == "{not json"
+    assert list(tmp_path.glob("*.speakback-bak-*")) == []
+
+
+def test_non_object_hooks_section_is_refused(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"hooks": []}))
+    with pytest.raises(SettingsError):
+        install_hooks(path)
+
+
+def test_uninstall_removes_only_speakback_entries(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"hooks": {"Stop": [OTHER_HOOK]}}))
+    install_hooks(path)
+    remove_hooks(path)
+    settings = json.loads(path.read_text())
+    assert commands(settings, "Stop") == ["python3 my_own_hook.py"]
+    assert "SessionStart" not in settings["hooks"]
+
+
+def test_uninstall_on_missing_file_changes_nothing(tmp_path):
+    assert remove_hooks(tmp_path / "settings.json") == []
+    assert not (tmp_path / "settings.json").exists()
