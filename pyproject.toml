@@ -1,0 +1,24 @@
+[project]
+name = "speakback"
+version = "0.1.0"
+description = "Make a Claude Code session speak a short summary of each reply."
+authors = [
+    { name = "Synx-x", email = "Synx-x@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+speakback = "speakback.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs real models or a long run"]
+addopts = "-m 'not slow'"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
