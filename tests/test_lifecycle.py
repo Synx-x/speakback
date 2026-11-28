@@ -43,3 +43,25 @@ def test_ending_an_unknown_session_is_harmless():
     lc = Lifecycle(lambda: [], grace=0, clock=FakeClock())
     lc.session_end("never-started")
     assert lc.should_exit() is True
+
+
+def fake_proc(tmp_path, procs):
+    for pid, (comm, argv) in procs.items():
+        d = tmp_path / str(pid)
+        d.mkdir()
+        (d / "comm").write_text(comm + "\n")
+        (d / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+    (tmp_path / "self").mkdir()
+    return tmp_path
+
+
+def test_list_agent_pids_finds_native_and_npm_claude(tmp_path):
+    from speakback.lifecycle import list_agent_pids
+
+    root = fake_proc(tmp_path, {
+        100: ("2.1.330", ["claude", "--resume", "abc"]),
+        200: ("node", ["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"]),
+        300: ("python", ["python3", "claude_notes.py"]),
+        400: ("bash", ["bash"]),
+    })
+    assert sorted(list_agent_pids(proc_root=root)) == [100, 200]

@@ -3,20 +3,28 @@ import os
 import time
 from typing import Callable
 
-AGENT_PROCESS_NAMES = ("claude",)
+def _is_claude(argv: list[str]) -> bool:
+    """The native binary keeps argv[0] 'claude' but its comm is a version string.
+    An npm install runs as node with the claude-code cli.js as its script."""
+    if not argv:
+        return False
+    if os.path.basename(argv[0]) == "claude":
+        return True
+    return len(argv) > 1 and argv[1].endswith("claude-code/cli.js")
 
 
-def list_agent_pids() -> list[int]:
+def list_agent_pids(proc_root: str | os.PathLike = "/proc") -> list[int]:
     pids = []
-    for entry in os.listdir("/proc"):
+    for entry in os.listdir(proc_root):
         if not entry.isdigit():
             continue
         try:
-            with open(f"/proc/{entry}/comm", encoding="utf-8") as fh:
-                if fh.read().strip() in AGENT_PROCESS_NAMES:
-                    pids.append(int(entry))
+            with open(os.path.join(proc_root, entry, "cmdline"), "rb") as fh:
+                argv = [a.decode(errors="replace") for a in fh.read().split(b"\0") if a]
         except OSError:
             continue
+        if _is_claude(argv):
+            pids.append(int(entry))
     return pids
 
 
