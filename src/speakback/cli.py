@@ -38,10 +38,44 @@ def _run_daemon() -> int:
     return 0
 
 
+def _status() -> int:
+    from speakback import protocol
+
+    try:
+        reply = protocol.send({"cmd": "status"})
+    except protocol.DaemonUnavailable:
+        print("daemon: not running (it starts with the next Claude Code session)")
+        return 0
+    print(f"daemon: running, engine {reply.get('engine')}, {reply.get('queued', 0)} queued")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "hook":
         return run_hook(args.event, _read_payload())
     if args.command == "run":
         return _run_daemon()
+    if args.command == "status":
+        return _status()
+
+    from speakback import checks
+
+    env = checks.Env()
+    if args.command == "doctor":
+        return checks.doctor(checks.all_checks(env))
+    if args.command == "repair":
+        return checks.repair(checks.all_checks(env))
+    if args.command == "install":
+        if checks.repair(checks.all_checks(env)) != 0:
+            print("install incomplete: fix the FAIL lines above, then run speakback repair")
+            return 1
+        if checks.speak_test(env):
+            print("installed. You should hear a test sentence now.")
+        return 0
+    if args.command == "uninstall":
+        for change in checks.uninstall(env):
+            print(change)
+        print("models and voices were kept")
+        return 0
     return 0

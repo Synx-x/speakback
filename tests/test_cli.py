@@ -8,6 +8,13 @@ def test_each_subcommand_parses(monkeypatch):
 
     monkeypatch.setattr(cli, "_run_daemon", lambda: 0)
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    from speakback import checks
+
+    monkeypatch.setattr(checks, "repair", lambda c: 0)
+    monkeypatch.setattr(checks, "doctor", lambda c: 0)
+    monkeypatch.setattr(checks, "speak_test", lambda env: True)
+    monkeypatch.setattr(checks, "uninstall", lambda env: [])
+    monkeypatch.setattr(cli, "_status", lambda: 0)
     for name in ["install", "repair", "doctor", "run", "status", "uninstall"]:
         assert main([name]) == 0
     assert main(["hook", "Stop"]) == 0
@@ -32,3 +39,30 @@ def test_hook_subcommand_survives_bad_stdin(monkeypatch):
 
     monkeypatch.setattr("sys.stdin", io.StringIO("not json"))
     assert cli.main(["hook", "Stop"]) == 0
+
+
+def test_install_runs_repair_then_speak_test(monkeypatch):
+    from speakback import checks, cli
+
+    order = []
+    monkeypatch.setattr(checks, "repair", lambda c: order.append("repair") or 0)
+    monkeypatch.setattr(checks, "speak_test", lambda env: order.append("speak") or True)
+    assert cli.main(["install"]) == 0
+    assert order == ["repair", "speak"]
+
+
+def test_install_skips_speak_test_and_fails_when_repair_fails(monkeypatch):
+    from speakback import checks, cli
+
+    order = []
+    monkeypatch.setattr(checks, "repair", lambda c: order.append("repair") or 1)
+    monkeypatch.setattr(checks, "speak_test", lambda env: order.append("speak") or True)
+    assert cli.main(["install"]) == 1
+    assert order == ["repair"]
+
+
+def test_doctor_exit_code_comes_from_checks(monkeypatch):
+    from speakback import checks, cli
+
+    monkeypatch.setattr(checks, "doctor", lambda c: 1)
+    assert cli.main(["doctor"]) == 1
