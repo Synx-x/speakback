@@ -6,7 +6,10 @@ authors = [
     { name = "Synx-x", email = "Synx-x@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "kokoro-onnx>=0.6.1",
+    "soundfile>=0.14.0",
+]
 
 [project.scripts]
 speakback = "speakback.cli:main"
