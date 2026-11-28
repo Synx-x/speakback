@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to speakback are listed here, newest first. The format follows Keep a Changelog. Versions below 1.0.0 may still change their public commands.
+All notable changes to speakback are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions below 1.0.0 may still change their public commands.
 
 ## [Unreleased]
 
@@ -16,12 +16,8 @@ First release. speakback makes a Claude Code session speak a short summary of ea
 - Kokoro on CPU as the default engine, with checksum-verified model downloads.
 - `speakback-f5`, a plugin that clones a voice with F5-TTS on an NVIDIA GPU with at least 4 GB.
 - Live settings in `~/.config/speakback/config.toml`, edited with `speakback config`, `mute` and `unmute`. A change applies to the next reply.
-- A Claude Code mod in `claude-plugin/` with a voice band above the prompt, a status line entry and the `/speakback` command.
+- A Claude Code mod in `claude-plugin/` with a voice band above the prompt, a status line entry, the `/speakback` command and a skill that explains the settings.
 - `speakback status --json` for tools that draw status.
 
-### Known gaps
-
-- A reply with a table that has no outer pipes, or an unclosed code fence, is spoken as text.
-- An interrupted model download can leave a `.part` file behind. The next run replaces it.
-- Headless `claude -p` runs also trigger speech.
-- Linux with systemd user services is the only supported platform.
+[Unreleased]: https://github.com/Synx-x/speakback/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Synx-x/speakback/releases/tag/v0.1.0

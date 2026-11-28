@@ -1,5 +1,11 @@
 {
   "name": "speakback",
   "owner": { "name": "Synx-x" },
-  "plugins": [{ "name": "speakback", "source": "./claude-plugin" }]
+  "plugins": [
+    {
+      "name": "speakback",
+      "source": "./claude-plugin",
+      "description": "Voice band, status line entry and /speakback command for the speakback text-to-speech daemon."
+    }
+  ]
 }

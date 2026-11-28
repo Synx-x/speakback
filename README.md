@@ -57,13 +57,17 @@ flowchart LR
 ### Repository map
 
 ```text
-src/speakback/        the package: CLI, hooks, daemon, engines, checks
-  engines/            the Engine interface and the Kokoro CPU engine
-claude-plugin/        the Claude Code mod: voice band, status entry, /speakback
-plugins/speakback-f5/ the F5 voice cloning plugin, a separate package
-tests/                core tests, with real hook payloads in fixtures/
-scripts/              clean-room.sh, an install test in a throwaway home
-.claude-plugin/       the marketplace entry for the mod
+.
+├── src/speakback/          the package: CLI, hooks, daemon, checks
+│   └── engines/            the Engine interface and the Kokoro CPU engine
+├── claude-plugin/          the Claude Code mod: band, status entry, /speakback, skill
+├── plugins/speakback-f5/   the F5 voice cloning plugin, a separate package
+├── tests/                  core tests, with real hook payloads in fixtures/
+├── scripts/                clean-room.sh, an install test in a throwaway home
+├── .claude-plugin/         the marketplace entry for the mod
+├── .github/workflows/      CI: tests and the clean-room install
+├── CHANGELOG.md            what changed in each release
+└── LICENSE                 MIT
 ```
 
 ## Commands
@@ -132,6 +136,18 @@ Start the F5 server with `speakback-f5-server`. Then select the engine for the d
 systemctl --user edit speakback.service    # add: [Service] Environment=SPEAKBACK_ENGINE=f5
 systemctl --user restart speakback.service
 ```
+
+## Environment variables
+
+Every variable is optional. `.env.example` lists them with their defaults.
+
+| Variable | Effect |
+| --- | --- |
+| `SPEAKBACK_ENGINE` | Sets the engine the daemon starts with, `kokoro` or a plugin engine such as `f5`. |
+| `SPEAKBACK_VOICES` | Sets the folder of cloned voices for the F5 plugin. |
+| `XDG_DATA_HOME` | Sets the base folder for downloaded models. |
+| `XDG_CONFIG_HOME` | Sets the base folder for `config.toml`. |
+| `XDG_RUNTIME_DIR` | Sets the folder for the daemon socket and temporary audio. |
 
 ## Limitations
 
