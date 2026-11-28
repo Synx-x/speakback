@@ -1,16 +1,23 @@
 """The speakback daemon: a queue between commands, an engine and a player."""
+import logging
 import queue
 import threading
 import time
 
 from speakback.engines.base import Engine
+from speakback.lifecycle import Lifecycle
 from speakback.player import Player
+
+logger = logging.getLogger("speakback.daemon")
 
 
 class Daemon:
-    def __init__(self, engine: Engine, player: Player) -> None:
+    def __init__(
+        self, engine: Engine, player: Player, lifecycle: Lifecycle | None = None
+    ) -> None:
         self.engine = engine
         self.player = player
+        self.lifecycle = lifecycle or Lifecycle()
         self._queue: queue.Queue = queue.Queue()
         self._generation = 0
         self._lock = threading.Lock()
@@ -24,6 +31,13 @@ class Daemon:
             return self._speak(command)
         if kind == "stop":
             return self._stop()
+        if kind == "session":
+            session_id = str(command.get("id", ""))
+            if command.get("event") == "start":
+                self.lifecycle.session_start(session_id)
+            else:
+                self.lifecycle.session_end(session_id)
+            return {"ok": True}
         if kind == "status":
             return {
                 "ok": True,
@@ -66,9 +80,34 @@ class Daemon:
                 generation, text, voice = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
-            wav = self.engine.synthesize(text, voice)
-            if not self._current(generation):
+            try:
+                wav = self.engine.synthesize(text, voice)
+                if not self._current(generation):
+                    continue
+                self.player.play(wav)
+            except Exception:
+                logger.exception("speech failed for one request")
                 continue
-            self.player.play(wav)
             while self.player.busy() and self._current(generation):
                 time.sleep(0.02)
+
+
+def serve_daemon(daemon: Daemon, poll: float = 30.0) -> None:
+    """Serve the socket until the lifecycle says no agent session remains."""
+    from speakback import protocol
+
+    stop = threading.Event()
+    server = threading.Thread(
+        target=protocol.serve_forever,
+        args=(protocol.socket_path(), daemon.handle, stop),
+        daemon=True,
+    )
+    server.start()
+    try:
+        while server.is_alive() and not stop.wait(poll):
+            if daemon.lifecycle.should_exit():
+                stop.set()
+    finally:
+        stop.set()
+        server.join(timeout=2)
+        daemon.shutdown()

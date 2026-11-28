@@ -1,0 +1,8 @@
+{
+  "cwd": "/home/user/project",
+  "hook_event_name": "SessionEnd",
+  "prompt_id": "prompt-1",
+  "reason": "other",
+  "session_id": "00000000-0000-0000-0000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/project/session.jsonl"
+}

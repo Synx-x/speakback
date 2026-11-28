@@ -1,0 +1,15 @@
+{
+  "background_tasks": [],
+  "cwd": "/home/user/project",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "Stop",
+  "last_assistant_message": "The capture test worked. See `file.py`.",
+  "permission_mode": "default",
+  "prompt_id": "prompt-1",
+  "session_crons": [],
+  "session_id": "00000000-0000-0000-0000-000000000001",
+  "stop_hook_active": false,
+  "transcript_path": "/home/user/.claude/projects/project/session.jsonl"
+}

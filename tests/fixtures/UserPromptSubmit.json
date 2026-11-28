@@ -1,0 +1,9 @@
+{
+  "cwd": "/home/user/project",
+  "hook_event_name": "UserPromptSubmit",
+  "permission_mode": "default",
+  "prompt": "Reply with: The capture test worked. See `file.py`.",
+  "prompt_id": "prompt-1",
+  "session_id": "00000000-0000-0000-0000-000000000001",
+  "transcript_path": "/home/user/.claude/projects/project/session.jsonl"
+}

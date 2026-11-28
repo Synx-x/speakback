@@ -36,3 +36,49 @@ def test_empty_text_is_ignored(daemon, fake_player):
 def test_unknown_command_is_an_error_reply(daemon):
     reply = daemon.handle({"cmd": "dance"})
     assert reply["ok"] is False
+
+
+def test_session_commands_reach_the_lifecycle(fake_engine, fake_player):
+    from speakback.daemon import Daemon
+    from speakback.lifecycle import Lifecycle
+
+    lifecycle = Lifecycle(lambda: [], grace=0)
+    instance = Daemon(fake_engine, fake_player, lifecycle=lifecycle)
+    try:
+        instance.handle({"cmd": "session", "event": "start", "id": "a"})
+        assert lifecycle.should_exit() is False
+        instance.handle({"cmd": "session", "event": "end", "id": "a"})
+        assert lifecycle.should_exit() is True
+    finally:
+        instance.shutdown()
+
+
+def test_serve_daemon_exits_when_lifecycle_allows(fake_engine, fake_player, tmp_path, monkeypatch):
+    import threading
+
+    from speakback.daemon import Daemon, serve_daemon
+    from speakback.lifecycle import Lifecycle
+
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    instance = Daemon(fake_engine, fake_player, lifecycle=Lifecycle(lambda: [], grace=0))
+    thread = threading.Thread(target=serve_daemon, args=(instance,), kwargs={"poll": 0.05})
+    thread.start()
+    thread.join(3)
+    assert not thread.is_alive()
+    assert not (tmp_path / "speakback.sock").exists()
+
+
+def test_worker_survives_an_engine_failure(daemon, fake_engine, fake_player):
+    real = fake_engine.synthesize
+    calls = {"n": 0}
+
+    def flaky(text, voice):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("engine blew up")
+        return real(text, voice)
+
+    fake_engine.synthesize = flaky
+    daemon.handle({"cmd": "speak", "text": "First.", "voice": None})
+    daemon.handle({"cmd": "speak", "text": "Second.", "voice": None})
+    fake_player.wait_played(1)
