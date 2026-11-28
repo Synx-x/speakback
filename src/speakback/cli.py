@@ -34,8 +34,11 @@ def _run_daemon() -> int:
     from speakback.player import MpvPlayer
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    from speakback.engines.kokoro import KokoroEngine
+
     engine = plugins.select_engine(os.environ.get("SPEAKBACK_ENGINE"))
-    daemon.serve_daemon(daemon.Daemon(engine, MpvPlayer()))
+    fallback = None if isinstance(engine, KokoroEngine) else KokoroEngine()
+    daemon.serve_daemon(daemon.Daemon(engine, MpvPlayer(), fallback=fallback))
     return 0
 
 

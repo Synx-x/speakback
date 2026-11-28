@@ -8,7 +8,7 @@ from typing import Callable
 
 from speakback import protocol
 from speakback.models import MODEL_FILES, default_model_dir, ensure_model, verify
-from speakback.settings import EVENTS, COMMAND_PREFIX, SettingsError, default_settings_path, install_hooks, remove_hooks
+from speakback.settings import EVENTS, SettingsError, default_settings_path, hook_command, install_hooks, remove_hooks
 from speakback.unit import UNIT_NAME, install_unit, render_unit, unit_dir
 
 INSTALL_HINT = {
@@ -85,19 +85,23 @@ def _hooks_check(env: Env) -> Check:
         except ValueError as exc:
             return False, f"{env.settings_path} is not valid JSON: {exc}"
         hooks = data.get("hooks", {}) if isinstance(data, dict) else {}
+        if not isinstance(hooks, dict):
+            return False, f"{env.settings_path}: 'hooks' is not an object"
         missing = [
             e for e in EVENTS
             if not any(
-                h.get("command") == COMMAND_PREFIX + e
-                for g in hooks.get(e, []) if isinstance(g, dict)
+                h.get("command") == hook_command(e, env.exe)
+                for g in (hooks.get(e) if isinstance(hooks.get(e), list) else []) if isinstance(g, dict)
                 for h in g.get("hooks", []) if isinstance(h, dict)
             )
         ]
-        return (False, f"Claude Code hooks missing: {', '.join(missing)}") if missing else (True, str(env.settings_path))
+        if missing:
+            return False, f"Claude Code hooks missing or not pointing at {env.exe}: {', '.join(missing)}"
+        return True, str(env.settings_path)
 
     def fix():
         try:
-            changes = install_hooks(env.settings_path)
+            changes = install_hooks(env.settings_path, exe=env.exe)
         except SettingsError as exc:
             return f"left settings untouched: {exc}"
         return "; ".join(changes) or "hooks already present"

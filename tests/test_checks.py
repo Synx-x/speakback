@@ -56,7 +56,7 @@ def make_env(tmp_path, monkeypatch):
             fake_fetch(env.model_dir / "m.bin", "", GOOD_SHA)
         if hooks:
             from speakback.settings import install_hooks
-            install_hooks(env.settings_path)
+            install_hooks(env.settings_path, exe=env.exe)
         if unit:
             from speakback.unit import install_unit
             install_unit(env.exe)
@@ -127,3 +127,11 @@ def test_uninstall_removes_hooks_and_unit_but_keeps_models(make_env):
     from speakback.unit import unit_dir
     assert not (unit_dir() / "speakback.service").exists()
     assert (env.model_dir / "m.bin").exists()
+
+
+def test_doctor_fails_when_hooks_point_at_another_executable(make_env, capsys):
+    env = make_env(hooks=False)
+    from speakback.settings import install_hooks
+    install_hooks(env.settings_path, exe=Path("/somewhere/else/speakback"))
+    assert checks.doctor(checks.all_checks(env)) == 1
+    assert "FAIL] Claude Code hooks" in capsys.readouterr().out

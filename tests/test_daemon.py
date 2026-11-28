@@ -42,12 +42,14 @@ def test_session_commands_reach_the_lifecycle(fake_engine, fake_player):
     from speakback.daemon import Daemon
     from speakback.lifecycle import Lifecycle
 
-    lifecycle = Lifecycle(lambda: [], grace=0)
+    pids = [1]
+    lifecycle = Lifecycle(lambda: pids, grace=0)
     instance = Daemon(fake_engine, fake_player, lifecycle=lifecycle)
     try:
         instance.handle({"cmd": "session", "event": "start", "id": "a"})
         assert lifecycle.should_exit() is False
         instance.handle({"cmd": "session", "event": "end", "id": "a"})
+        pids.clear()
         assert lifecycle.should_exit() is True
     finally:
         instance.shutdown()
@@ -82,3 +84,50 @@ def test_worker_survives_an_engine_failure(daemon, fake_engine, fake_player):
     daemon.handle({"cmd": "speak", "text": "First.", "voice": None})
     daemon.handle({"cmd": "speak", "text": "Second.", "voice": None})
     fake_player.wait_played(1)
+
+
+def test_played_audio_file_is_deleted(fake_player, tmp_path):
+    from speakback.daemon import Daemon
+
+    class FileEngine:
+        name = "file"
+
+        def available(self):
+            return True, ""
+
+        def synthesize(self, text, voice):
+            path = tmp_path / f"{len(list(tmp_path.iterdir()))}.wav"
+            path.write_bytes(b"RIFF")
+            return path
+
+    instance = Daemon(FileEngine(), fake_player)
+    try:
+        instance.handle({"cmd": "speak", "text": "Hi.", "voice": None})
+        fake_player.wait_played(1)
+        deadline = time.monotonic() + 2
+        while list(tmp_path.iterdir()) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert list(tmp_path.iterdir()) == []
+    finally:
+        instance.shutdown()
+
+
+def test_failing_engine_falls_back_per_request(fake_engine, fake_player):
+    from speakback.daemon import Daemon
+
+    class DownEngine:
+        name = "f5"
+
+        def available(self):
+            return True, ""
+
+        def synthesize(self, text, voice):
+            raise ConnectionRefusedError("f5 server down")
+
+    instance = Daemon(DownEngine(), fake_player, fallback=fake_engine)
+    try:
+        instance.handle({"cmd": "speak", "text": "Hi.", "voice": None})
+        fake_player.wait_played(1)
+        assert fake_engine.calls == [("Hi.", None)]
+    finally:
+        instance.shutdown()

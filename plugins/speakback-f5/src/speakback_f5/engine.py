@@ -61,7 +61,9 @@ class F5Engine:
             if clip.suffix in AUDIO_SUFFIXES and clip.with_suffix(".txt").is_file()
         )
 
-    def available(self) -> tuple[bool, str]:
+    def available(self, require_server: bool = True) -> tuple[bool, str]:
+        if require_server and not self.sock_path.exists():
+            return False, f"F5 server not running: no socket at {self.sock_path}. Start speakback-f5-server"
         mib = self._gpu_mib()
         if mib is None:
             return False, "no NVIDIA GPU found (nvidia-smi missing or failed)"

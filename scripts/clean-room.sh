@@ -42,7 +42,7 @@ python3 - "$HOME/.claude/settings.json" <<'EOF'
 import json, sys
 hooks = json.load(open(sys.argv[1]))["hooks"]
 cmds = [h["command"] for g in hooks["Stop"] for h in g["hooks"]]
-assert "echo other" in cmds and "speakback hook Stop" in cmds, cmds
+assert "echo other" in cmds and any(c.endswith("speakback hook Stop") for c in cmds), cmds
 print("settings merge kept the existing hook")
 EOF
 

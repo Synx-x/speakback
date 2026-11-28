@@ -50,7 +50,11 @@ class Lifecycle:
             self._idle_since = self._clock()
 
     def should_exit(self) -> bool:
-        if self._sessions or self._list_agent_pids():
+        """The process scan is the authority: a session that crashed never sends SessionEnd."""
+        if self._list_agent_pids():
             self._idle_since = self._clock()
             return False
+        if self._sessions:
+            self._sessions.clear()
+            self._idle_since = self._clock()
         return self._clock() - self._idle_since >= self._grace

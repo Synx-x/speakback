@@ -29,13 +29,16 @@ def voices(tmp_path):
     return folder
 
 
-def engine(tmp_path, voices, total_mib=4096):
-    return F5Engine(
+def engine(tmp_path, voices, total_mib=4096, server=True):
+    eng = F5Engine(
         voices_dir=voices,
         sock_path=tmp_path / "f5.sock",
         out_dir=tmp_path / "out",
         run=smi(total_mib),
     )
+    if server:
+        eng.sock_path.touch()
+    return eng
 
 
 def test_unavailable_without_nvidia_smi(tmp_path, voices):
@@ -87,7 +90,7 @@ def fake_server(path, reply_status=b"\x00", body=b"WAVDATA"):
 
 
 def test_synthesize_sends_reference_and_writes_wav(tmp_path, voices):
-    eng = engine(tmp_path, voices)
+    eng = engine(tmp_path, voices, server=False)
     seen = fake_server(eng.sock_path)
     wav = eng.synthesize("Speak this.", "maria")
     assert wav.read_bytes() == b"WAVDATA"
@@ -99,14 +102,14 @@ def test_synthesize_sends_reference_and_writes_wav(tmp_path, voices):
 
 
 def test_synthesize_raises_on_server_error(tmp_path, voices):
-    eng = engine(tmp_path, voices)
+    eng = engine(tmp_path, voices, server=False)
     fake_server(eng.sock_path, reply_status=b"\x01", body=b"out of memory")
     with pytest.raises(RuntimeError, match="out of memory"):
         eng.synthesize("Speak this.", None)
 
 
 def test_synthesize_never_touches_reference_clips(tmp_path, voices):
-    eng = engine(tmp_path, voices)
+    eng = engine(tmp_path, voices, server=False)
     fake_server(eng.sock_path)
     eng.synthesize("Speak this.", "maria")
     assert (voices / "maria.wav").read_bytes() == b"RIFF"
@@ -115,3 +118,10 @@ def test_synthesize_never_touches_reference_clips(tmp_path, voices):
 def test_plugin_is_registered_as_f5():
     names = [p.name for p in entry_points(group="speakback.engines")]
     assert "f5" in names
+
+
+def test_unavailable_when_the_f5_server_socket_is_missing(tmp_path, voices):
+    eng = engine(tmp_path, voices, server=False)
+    ok, reason = eng.available(require_server=True)
+    assert ok is False
+    assert "speakback-f5-server" in reason

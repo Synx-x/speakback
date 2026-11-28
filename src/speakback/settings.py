@@ -1,13 +1,13 @@
 """Merge speakback's hooks into Claude Code's settings.json without touching anything else."""
 import json
 import os
+import shlex
 import shutil
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 EVENTS = ("SessionStart", "Stop", "UserPromptSubmit", "SessionEnd")
-COMMAND_PREFIX = "speakback hook "
 
 
 class SettingsError(Exception):
@@ -33,19 +33,31 @@ def _load(path: Path) -> dict:
     return data
 
 
-def _is_ours(hook: dict) -> bool:
-    return isinstance(hook, dict) and str(hook.get("command", "")).startswith(COMMAND_PREFIX)
+def hook_command(event: str, exe: Path | None = None) -> str:
+    program = shlex.quote(str(exe)) if exe else "speakback"
+    return f"{program} hook {event}"
 
 
-def _has_ours(groups: list, event: str) -> bool:
-    wanted = COMMAND_PREFIX + event
-    return any(
-        h.get("command") == wanted
-        for group in groups
-        if isinstance(group, dict)
-        for h in group.get("hooks", [])
-        if isinstance(h, dict)
-    )
+def _is_ours(hook: dict, event: str | None = None) -> bool:
+    if not isinstance(hook, dict):
+        return False
+    try:
+        argv = shlex.split(str(hook.get("command", "")))
+    except ValueError:
+        return False
+    if len(argv) != 3 or Path(argv[0]).name != "speakback" or argv[1] != "hook":
+        return False
+    return event is None or argv[2] == event
+
+
+def _without_ours(groups: list, event: str) -> list:
+    kept = []
+    for group in groups:
+        inner = group.get("hooks", []) if isinstance(group, dict) else []
+        remaining = [h for h in inner if not _is_ours(h, event)]
+        if remaining or not inner:
+            kept.append({**group, "hooks": remaining} if inner else group)
+    return kept
 
 
 def _write(path: Path, data: dict) -> None:
@@ -64,7 +76,7 @@ def _write(path: Path, data: dict) -> None:
     os.replace(tmp, target)
 
 
-def install_hooks(settings_path: Path) -> list[str]:
+def install_hooks(settings_path: Path, exe: Path | None = None) -> list[str]:
     data = _load(settings_path)
     hooks = data.setdefault("hooks", {})
     changes = []
@@ -72,10 +84,17 @@ def install_hooks(settings_path: Path) -> list[str]:
         groups = hooks.setdefault(event, [])
         if not isinstance(groups, list):
             raise SettingsError(f"{settings_path}: hooks.{event} is not a list")
-        if _has_ours(groups, event):
+        wanted = hook_command(event, exe)
+        current = [
+            h.get("command")
+            for g in groups if isinstance(g, dict)
+            for h in g.get("hooks", []) if _is_ours(h, event)
+        ]
+        if current == [wanted]:
             continue
-        groups.append({"hooks": [{"type": "command", "command": COMMAND_PREFIX + event, "timeout": 10}]})
-        changes.append(f"added {event} hook")
+        groups[:] = _without_ours(groups, event)
+        groups.append({"hooks": [{"type": "command", "command": wanted, "timeout": 10}]})
+        changes.append(f"{'updated' if current else 'added'} {event} hook")
     if changes:
         _write(settings_path, data)
     return changes
@@ -91,14 +110,9 @@ def remove_hooks(settings_path: Path) -> list[str]:
         groups = hooks[event]
         if not isinstance(groups, list):
             continue
-        kept = []
-        for group in groups:
-            inner = group.get("hooks", []) if isinstance(group, dict) else []
-            remaining = [h for h in inner if not _is_ours(h)]
-            if len(remaining) != len(inner):
-                changes.append(f"removed {event} hook")
-            if remaining or not inner:
-                kept.append({**group, "hooks": remaining} if inner else group)
+        kept = _without_ours(groups, event)
+        if kept != groups:
+            changes.append(f"removed {event} hook")
         if kept:
             hooks[event] = kept
         else:

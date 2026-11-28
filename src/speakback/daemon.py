@@ -13,9 +13,14 @@ logger = logging.getLogger("speakback.daemon")
 
 class Daemon:
     def __init__(
-        self, engine: Engine, player: Player, lifecycle: Lifecycle | None = None
+        self,
+        engine: Engine,
+        player: Player,
+        lifecycle: Lifecycle | None = None,
+        fallback: Engine | None = None,
     ) -> None:
         self.engine = engine
+        self.fallback = fallback
         self.player = player
         self.lifecycle = lifecycle or Lifecycle()
         self._queue: queue.Queue = queue.Queue()
@@ -80,16 +85,30 @@ class Daemon:
                 generation, text, voice = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
+            wav = self._synthesize(text, voice)
+            if wav is None:
+                continue
             try:
-                wav = self.engine.synthesize(text, voice)
                 if not self._current(generation):
                     continue
                 self.player.play(wav)
+                while self.player.busy() and self._current(generation):
+                    time.sleep(0.02)
             except Exception:
-                logger.exception("speech failed for one request")
-                continue
-            while self.player.busy() and self._current(generation):
-                time.sleep(0.02)
+                logger.exception("playback failed for one request")
+            finally:
+                wav.unlink(missing_ok=True)
+
+    def _synthesize(self, text: str, voice: str | None):
+        engines = [self.engine]
+        if self.fallback is not None and self.fallback is not self.engine:
+            engines.append(self.fallback)
+        for engine in engines:
+            try:
+                return engine.synthesize(text, voice if engine is self.engine else None)
+            except Exception:
+                logger.exception("engine %s failed for one request", engine.name)
+        return None
 
 
 def serve_daemon(daemon: Daemon, poll: float = 30.0) -> None:

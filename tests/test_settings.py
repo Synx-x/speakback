@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -92,3 +93,20 @@ def test_install_keeps_the_file_mode(tmp_path):
     path.chmod(0o640)
     install_hooks(path)
     assert path.stat().st_mode & 0o777 == 0o640
+
+
+def test_install_writes_the_absolute_executable_path(tmp_path):
+    path = tmp_path / "settings.json"
+    install_hooks(path, exe=Path("/opt/my tools/speakback"))
+    assert "'/opt/my tools/speakback' hook Stop" in commands(json.loads(path.read_text()), "Stop")
+
+
+def test_reinstall_with_a_moved_executable_replaces_the_old_entry(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"hooks": {"Stop": [OTHER_HOOK]}}))
+    install_hooks(path, exe=Path("/old/bin/speakback"))
+    install_hooks(path, exe=Path("/new/bin/speakback"))
+    stop = commands(json.loads(path.read_text()), "Stop")
+    assert stop == ["python3 my_own_hook.py", "/new/bin/speakback hook Stop"]
+    remove_hooks(path)
+    assert commands(json.loads(path.read_text()), "Stop") == ["python3 my_own_hook.py"]

@@ -10,7 +10,7 @@ class FakeClock:
 
 
 def test_daemon_stays_alive_while_another_session_runs():
-    lc = Lifecycle(lambda: [], grace=0, clock=FakeClock())
+    lc = Lifecycle(lambda: [42], grace=0, clock=FakeClock())
     lc.session_start("a")
     lc.session_start("b")
     lc.session_end("a")
@@ -65,3 +65,12 @@ def test_list_agent_pids_finds_native_and_npm_claude(tmp_path):
         400: ("bash", ["bash"]),
     })
     assert sorted(list_agent_pids(proc_root=root)) == [100, 200]
+
+
+def test_crashed_session_without_session_end_still_lets_daemon_exit():
+    clock = FakeClock()
+    lc = Lifecycle(lambda: [], grace=60, clock=clock)
+    lc.session_start("crashed")
+    assert lc.should_exit() is False
+    clock.now = 61
+    assert lc.should_exit() is True
