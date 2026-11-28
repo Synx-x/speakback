@@ -78,3 +78,31 @@ def test_run_uses_the_engine_named_in_speakback_engine(monkeypatch):
     monkeypatch.setattr(daemon.Daemon, "__init__", lambda self, engine, player, lifecycle=None, fallback=None: None)
     assert cli._run_daemon() == 0
     assert chosen == {"name": "f5", "served": True}
+
+
+def test_config_set_and_get(monkeypatch, tmp_path, capsys):
+    from speakback import cli
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["config", "set", "speed", "1.5"]) == 0
+    assert cli.main(["config", "get", "speed"]) == 0
+    assert capsys.readouterr().out.strip().endswith("1.5")
+
+
+def test_config_set_rejects_bad_value_with_exit_2(monkeypatch, tmp_path, capsys):
+    from speakback import cli
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(["config", "set", "speed", "9"]) == 2
+    assert "between" in capsys.readouterr().err
+
+
+def test_mute_here_mutes_the_current_directory(monkeypatch, tmp_path):
+    from speakback import cli, config
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["mute", "--here"]) == 0
+    assert config.is_muted(config.load()[0], str(tmp_path))
+    assert cli.main(["unmute", "--here"]) == 0
+    assert not config.is_muted(config.load()[0], str(tmp_path))

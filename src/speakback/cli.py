@@ -15,7 +15,57 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_parser(name)
     hook = sub.add_parser("hook")
     hook.add_argument("event")
+    cfg = sub.add_parser("config", help="show or change settings")
+    cfg.add_argument("action", nargs="?", choices=["get", "set"], default="get")
+    cfg.add_argument("key", nargs="?")
+    cfg.add_argument("value", nargs="?")
+    for name in ("mute", "unmute"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--here", action="store_true", help="only this project directory")
     return parser
+
+
+def _config_command(args) -> int:
+    from speakback import config
+
+    try:
+        if args.action == "set":
+            if not args.key or args.value is None:
+                raise config.ConfigError("usage: speakback config set KEY VALUE")
+            values = config.set_value(args.key, args.value)
+            print(f"{args.key} = {values[args.key]}")
+            return 0
+        values, error = config.load()
+        if error:
+            print(f"config error, using defaults: {error}", file=sys.stderr)
+        if args.key:
+            if args.key not in values:
+                raise config.ConfigError(f"unknown setting: {args.key}")
+            print(f"{args.key} = {values[args.key]}")
+        else:
+            for key, value in values.items():
+                print(f"{key} = {value}")
+        return 0
+    except config.ConfigError as exc:
+        print(f"speakback: {exc}", file=sys.stderr)
+        return 2
+
+
+def _mute_command(args) -> int:
+    import os
+    from pathlib import Path
+
+    from speakback import config
+
+    project = Path(os.getcwd()) if args.here else None
+    try:
+        (config.mute if args.command == "mute" else config.unmute)(project)
+    except config.ConfigError as exc:
+        print(f"speakback: {exc}", file=sys.stderr)
+        return 2
+    where = f"in {project}" if project else "everywhere"
+    print(f"speakback {args.command}d {where}")
+    return 0
 
 
 def _read_payload() -> dict:
@@ -62,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
         return _run_daemon()
     if args.command == "status":
         return _status()
+    if args.command == "config":
+        return _config_command(args)
+    if args.command in ("mute", "unmute"):
+        return _mute_command(args)
 
     from speakback import checks
 
