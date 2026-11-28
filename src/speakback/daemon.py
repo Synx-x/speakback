@@ -3,6 +3,7 @@ import logging
 import queue
 import threading
 import time
+from typing import Callable
 
 from speakback.engines.base import Engine
 from speakback.lifecycle import Lifecycle
@@ -18,9 +19,11 @@ class Daemon:
         player: Player,
         lifecycle: Lifecycle | None = None,
         fallback: Engine | None = None,
+        resolve: Callable[[str], Engine] | None = None,
     ) -> None:
         self.engine = engine
         self.fallback = fallback
+        self.resolve = resolve
         self.player = player
         self.lifecycle = lifecycle or Lifecycle()
         self._queue: queue.Queue = queue.Queue()
@@ -61,7 +64,13 @@ class Daemon:
         text = (command.get("text") or "").strip()
         if text:
             with self._lock:
-                self._queue.put((self._generation, text, command.get("voice")))
+                self._queue.put((
+                    self._generation,
+                    text,
+                    command.get("voice"),
+                    command.get("engine"),
+                    float(command.get("speed") or 1.0),
+                ))
         return {"ok": True}
 
     def _stop(self) -> dict:
@@ -82,10 +91,10 @@ class Daemon:
     def _run(self) -> None:
         while not self._closed.is_set():
             try:
-                generation, text, voice = self._queue.get(timeout=0.1)
+                generation, text, voice, engine_name, speed = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
-            wav = self._synthesize(text, voice)
+            wav = self._synthesize(text, voice, engine_name, speed)
             if wav is None:
                 continue
             try:
@@ -99,13 +108,23 @@ class Daemon:
             finally:
                 wav.unlink(missing_ok=True)
 
-    def _synthesize(self, text: str, voice: str | None):
-        engines = [self.engine]
-        if self.fallback is not None and self.fallback is not self.engine:
-            engines.append(self.fallback)
+    def _engine_for(self, name: str | None) -> Engine:
+        if name and self.resolve is not None:
+            try:
+                return self.resolve(name)
+            except Exception:
+                logger.exception("could not resolve engine %s", name)
+        return self.engine
+
+    def _synthesize(self, text: str, voice: str | None, engine_name: str | None, speed: float):
+        chosen = self._engine_for(engine_name)
+        engines = [chosen]
+        for extra in (self.fallback, self.engine):
+            if extra is not None and extra not in engines:
+                engines.append(extra)
         for engine in engines:
             try:
-                return engine.synthesize(text, voice if engine is self.engine else None)
+                return engine.synthesize(text, voice if engine is chosen else None, speed=speed)
             except Exception:
                 logger.exception("engine %s failed for one request", engine.name)
         return None

@@ -81,7 +81,7 @@ class F5Engine:
         clip = next(self.voices_dir / f"{name}{s}" for s in AUDIO_SUFFIXES if (self.voices_dir / f"{name}{s}").is_file())
         return clip, clip.with_suffix(".txt").read_text(encoding="utf-8").strip()
 
-    def synthesize(self, text: str, voice: str | None) -> Path:
+    def synthesize(self, text: str, voice: str | None, speed: float = 1.0) -> Path:
         clip, transcript = self._reference(voice)
         request = json.dumps({"text": text, "ref_audio": str(clip), "ref_text": transcript}).encode()
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:

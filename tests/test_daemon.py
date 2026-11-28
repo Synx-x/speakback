@@ -74,11 +74,11 @@ def test_worker_survives_an_engine_failure(daemon, fake_engine, fake_player):
     real = fake_engine.synthesize
     calls = {"n": 0}
 
-    def flaky(text, voice):
+    def flaky(text, voice, speed=1.0):
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("engine blew up")
-        return real(text, voice)
+        return real(text, voice, speed)
 
     fake_engine.synthesize = flaky
     daemon.handle({"cmd": "speak", "text": "First.", "voice": None})
@@ -95,7 +95,7 @@ def test_played_audio_file_is_deleted(fake_player, tmp_path):
         def available(self):
             return True, ""
 
-        def synthesize(self, text, voice):
+        def synthesize(self, text, voice, speed=1.0):
             path = tmp_path / f"{len(list(tmp_path.iterdir()))}.wav"
             path.write_bytes(b"RIFF")
             return path
@@ -121,7 +121,7 @@ def test_failing_engine_falls_back_per_request(fake_engine, fake_player):
         def available(self):
             return True, ""
 
-        def synthesize(self, text, voice):
+        def synthesize(self, text, voice, speed=1.0):
             raise ConnectionRefusedError("f5 server down")
 
     instance = Daemon(DownEngine(), fake_player, fallback=fake_engine)
@@ -129,5 +129,21 @@ def test_failing_engine_falls_back_per_request(fake_engine, fake_player):
         instance.handle({"cmd": "speak", "text": "Hi.", "voice": None})
         fake_player.wait_played(1)
         assert fake_engine.calls == [("Hi.", None)]
+    finally:
+        instance.shutdown()
+
+
+def test_daemon_resolves_engine_per_request(fake_player):
+    from conftest import FakeEngine
+    from speakback.daemon import Daemon
+
+    default, other = FakeEngine(), FakeEngine()
+    instance = Daemon(default, fake_player, resolve=lambda name: {"other": other}.get(name, default))
+    try:
+        instance.handle({"cmd": "speak", "text": "Hi.", "voice": "v1", "engine": "other", "speed": 1.5})
+        fake_player.wait_played(1)
+        assert other.calls == [("Hi.", "v1")]
+        assert other.speeds == [1.5]
+        assert default.calls == []
     finally:
         instance.shutdown()

@@ -9,5 +9,5 @@ class Engine(Protocol):
     def available(self) -> tuple[bool, str]:
         """Return whether the engine can run here, and the reason if not."""
 
-    def synthesize(self, text: str, voice: str | None) -> Path:
+    def synthesize(self, text: str, voice: str | None, speed: float = 1.0) -> Path:
         """Render text to a WAV file and return its path."""

@@ -98,3 +98,46 @@ def test_session_start_with_live_daemon_registers_session(sent):
 def test_unknown_event_and_garbage_payload_exit_zero(sent):
     assert run_hook("Nonsense", {}, send=sent.send) == 0
     assert run_hook("Stop", {"last_assistant_message": 42}, send=sent.send) == 0
+
+
+def test_stop_is_silent_when_muted(sent):
+    from speakback import config
+
+    config.mute(None)
+    run_hook("Stop", load("Stop"), send=sent.send)
+    assert sent.calls == []
+
+
+def test_stop_is_silent_in_a_muted_project(sent, tmp_path):
+    from speakback import config
+
+    project = tmp_path / "proj"
+    (project / "deep").mkdir(parents=True)
+    config.mute(project)
+    payload = {**load("Stop"), "cwd": str(project / "deep")}
+    run_hook("Stop", payload, send=sent.send)
+    assert sent.calls == []
+    run_hook("Stop", {**load("Stop"), "cwd": str(tmp_path)}, send=sent.send)
+    assert len(sent.calls) == 1
+
+
+def test_stop_uses_configured_length_voice_and_speed(sent):
+    from speakback import config
+
+    config.set_value("sentences", "1")
+    config.set_value("voice", "am_adam")
+    config.set_value("speed", "1.5")
+    config.set_value("engine", "f5")
+    run_hook("Stop", {"last_assistant_message": "One. Two. Three."}, send=sent.send)
+    assert sent.last == {"cmd": "speak", "text": "One.", "voice": "am_adam", "engine": "f5", "speed": 1.5}
+
+
+def test_invalid_config_still_speaks_with_defaults(sent):
+    from speakback import config
+
+    path = config.config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("muted = [broken")
+    run_hook("Stop", {"last_assistant_message": "Still here."}, send=sent.send)
+    assert sent.last["text"] == "Still here."
+    assert sent.last["voice"] is None

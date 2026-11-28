@@ -88,7 +88,14 @@ def _run_daemon() -> int:
 
     engine = plugins.select_engine(os.environ.get("SPEAKBACK_ENGINE"))
     fallback = None if isinstance(engine, KokoroEngine) else KokoroEngine()
-    daemon.serve_daemon(daemon.Daemon(engine, MpvPlayer(), fallback=fallback))
+    cache = {engine.name: engine, "kokoro": fallback or engine}
+
+    def resolve(name: str):
+        if name not in cache:
+            cache[name] = plugins.select_engine(name)
+        return cache[name]
+
+    daemon.serve_daemon(daemon.Daemon(engine, MpvPlayer(), fallback=fallback, resolve=resolve))
     return 0
 
 

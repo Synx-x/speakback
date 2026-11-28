@@ -38,12 +38,32 @@ def _session_start(payload: dict, send, run) -> None:
         run(["systemctl", "--user", "start", "speakback.service"], check=False, timeout=5)
 
 
+def _speak(payload: dict, send) -> None:
+    from speakback import config
+
+    values, _error = config.load()
+    if config.is_muted(values, str(payload.get("cwd") or "")):
+        return
+    text = clean_for_speech(
+        _last_assistant_text(payload),
+        max_sentences=values["sentences"],
+        max_chars=values["chars"],
+    )
+    if not text:
+        return
+    send({
+        "cmd": "speak",
+        "text": text,
+        "voice": values["voice"] or None,
+        "engine": values["engine"],
+        "speed": values["speed"],
+    })
+
+
 def run_hook(event: str, payload: dict, send=protocol.send, run=subprocess.run) -> int:
     try:
         if event == "Stop":
-            text = clean_for_speech(_last_assistant_text(payload))
-            if text:
-                send({"cmd": "speak", "text": text, "voice": None})
+            _speak(payload, send)
         elif event == "UserPromptSubmit":
             send({"cmd": "stop"})
         elif event == "SessionStart":

@@ -41,11 +41,11 @@ class KokoroEngine:
                 )
             return self._model
 
-    def synthesize(self, text: str, voice: str | None) -> Path:
+    def synthesize(self, text: str, voice: str | None, speed: float = 1.0) -> Path:
         import soundfile
 
         model = self._load()
-        audio, rate = model.create(text, voice=voice or DEFAULT_VOICE, speed=1.0, lang="en-us")
+        audio, rate = model.create(text, voice=voice or DEFAULT_VOICE, speed=speed, lang="en-us")
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"{uuid.uuid4().hex}.wav"
         soundfile.write(str(path), audio, rate)

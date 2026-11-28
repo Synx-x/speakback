@@ -14,12 +14,14 @@ class FakeEngine:
         self.gate = threading.Event()
         self.gate.set()
         self.calls = []
+        self.speeds = []
 
     def available(self):
         return True, ""
 
-    def synthesize(self, text, voice):
+    def synthesize(self, text, voice, speed=1.0):
         self.calls.append((text, voice))
+        self.speeds.append(speed)
         self.gate.wait(5)
         return Path(f"/fake/{len(self.calls)}.wav")
 
@@ -43,6 +45,11 @@ class FakePlayer:
         while len(self.played) < count and time.monotonic() < deadline:
             time.sleep(0.01)
         assert len(self.played) >= count
+
+
+@pytest.fixture(autouse=True)
+def isolated_config(tmp_path_factory, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config-home")))
 
 
 @pytest.fixture
