@@ -2,6 +2,8 @@
 name = "speakback"
 version = "0.1.0"
 description = "Make a Claude Code session speak a short summary of each reply."
+license = "MIT"
+readme = "README.md"
 authors = [
     { name = "Synx-x", email = "Synx-x@users.noreply.github.com" }
 ]
