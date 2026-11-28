@@ -73,3 +73,22 @@ def test_uninstall_removes_only_speakback_entries(tmp_path):
 def test_uninstall_on_missing_file_changes_nothing(tmp_path):
     assert remove_hooks(tmp_path / "settings.json") == []
     assert not (tmp_path / "settings.json").exists()
+
+
+def test_install_through_a_symlink_keeps_the_symlink(tmp_path):
+    real = tmp_path / "dotfiles" / "settings.json"
+    real.parent.mkdir()
+    real.write_text(json.dumps({"model": "opus"}))
+    link = tmp_path / "settings.json"
+    link.symlink_to(real)
+    install_hooks(link)
+    assert link.is_symlink()
+    assert "Stop" in json.loads(real.read_text())["hooks"]
+
+
+def test_install_keeps_the_file_mode(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("{}")
+    path.chmod(0o640)
+    install_hooks(path)
+    assert path.stat().st_mode & 0o777 == 0o640

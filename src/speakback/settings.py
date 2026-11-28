@@ -49,15 +49,19 @@ def _has_ours(groups: list, event: str) -> bool:
 
 
 def _write(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
+    target = path.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    mode = 0o600
+    if target.exists():
+        mode = target.stat().st_mode & 0o777
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        shutil.copy2(path, path.with_name(f"{path.name}.speakback-bak-{stamp}"))
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".speakback-", suffix=".json")
+        shutil.copy2(target, path.with_name(f"{path.name}.speakback-bak-{stamp}"))
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".speakback-", suffix=".json")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
         fh.write("\n")
-    os.replace(tmp, path)
+    os.chmod(tmp, mode)
+    os.replace(tmp, target)
 
 
 def install_hooks(settings_path: Path) -> list[str]:
