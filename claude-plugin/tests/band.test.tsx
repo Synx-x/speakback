@@ -114,3 +114,32 @@ test('the entry is set while speaking and cleared once afterwards', async ($, on
   const changes = calls.filter((text, i) => i === 0 || text !== calls[i - 1])
   expect(changes).toEqual(['speakback: speaking 1s/4s', undefined])
 })
+
+const WITH_LEVELS = {
+  ...SPEAKING,
+  speaking: { ...SPEAKING.speaking, levels: [0.2, 0.9, 1, 0.4, 0.1, 0.6, 0.8, 0.3] },
+}
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`a clip with levels draws the waveform on the terminal only (${surface})`, async ($, on) => {
+    on('process.run', (_, e) => {
+      const isJson = e.argv.includes('--json')
+      return { value: { exitCode: 0, stdout: isJson ? JSON.stringify(WITH_LEVELS) : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } as never
+    })
+    mock.clock(on)
+    on('session.start', (_, e) => ({ value: { cwd: e.cwd }, cwd: e.cwd }) as never)
+    on('command.register', (_, e) => ({ value: { command: e.name } }) as never)
+    await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+    await $.command.run({ command: 'speakback', args: '', origin: { kind: 'composer' }, presentation: {} } as never)
+    const ui = await $.ui.mount({ plugin: 'speakback', surface, component: 'AbovePrompt', props: { hasSurvey: false, bodyColumns: 60 } as never })
+    const raster = await ui.find({ type: 'Raster' } as never)
+    if (surface === 'terminal') {
+      expect(raster).toBeDefined()
+      expect(await ui.find({ text: /^┌ speaking "speakback is now live"$/ })).toBeDefined()
+    } else {
+      expect(raster).toBeUndefined()
+      expect(await ui.find({ text: /●○○○○ 1s\/4s$/ })).toBeDefined()
+    }
+    await ui.unmount()
+  })
+}

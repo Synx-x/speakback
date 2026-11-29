@@ -86,7 +86,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
     await ui.press({ key: 'progress' } as never)
     expect(cli.ran).toContainEqual(['speakback', 'config', 'set', 'progress', 'false'])
-    expect(await ui.find({ text: /^ off$/ })).toBeDefined()
+    expect(await ui.find({ text: /progress\s+off/ })).toBeDefined()
 
     await ui.press({ key: 'faster' } as never).catch(() => undefined)
     await ui.press({ key: 'sentences-1' } as never)

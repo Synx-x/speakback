@@ -184,3 +184,64 @@ export function voiceControls(s: VoiceStatus): PanelControl[] {
     argv: ['config', 'set', 'voice', name],
   }))
 }
+
+// ---------- pane look: the harness-kit pane's palette and line shapes ----------
+
+export type Span = { t: string; color?: string; bold?: boolean; dim?: boolean }
+export type Line = Span[]
+
+/** The kit pane's palette (harness-kit mod/kit_pane/lib.ts), so both panes read as one family. */
+export const PALETTE = {
+  fg: '#e4e1e9', dim: '#9a9a9f', subtle: '#56565c', faint: '#323236', ok: '#4eba65', warn: '#ffc107',
+  err: '#ff6b80', ask: '#b1b9f9', claude: '#d77757',
+} as const
+
+export function textWidth(line: Line): number {
+  return line.reduce((n, s) => n + s.t.length, 0)
+}
+
+export function trunc(text: string, width: number): string {
+  return text.length > width ? `${text.slice(0, Math.max(0, width - 1))}…` : text
+}
+
+/** Left spans, then right spans against the right edge. */
+export function between(left: Line, right: Line, columns: number): Line {
+  return [...left, { t: ' '.repeat(Math.max(1, columns - textWidth(left) - textWidth(right))) }, ...right]
+}
+
+export function rule(columns: number): Span {
+  return { t: '─'.repeat(Math.max(0, columns)), color: PALETTE.faint }
+}
+
+/** A section heading: `▾ name badge extra ─────`, as the kit draws its sections. */
+export function heading(name: string, badge: string, badgeColor: string, extra: string, columns: number): Line {
+  const left: Line = [{ t: `▾ ${name}`, bold: true }, { t: ' ' }, { t: badge, color: badgeColor, bold: true }]
+  if (extra) left.push({ t: `  ${extra}`, color: PALETTE.dim })
+  return [...left, { t: ' ' }, rule(columns - textWidth(left) - 1)]
+}
+
+/** A row: a dim 10-column key, then the value. */
+export function kv(key: string, value: string, columns: number, color?: string): Line {
+  return [{ t: `   ${key.padEnd(10)}`, color: PALETTE.dim }, { t: trunc(value, Math.max(4, columns - 13)), ...(color ? { color } : {}) }]
+}
+
+/** A compact key legend: `m mute · p progress`. */
+export function legend(keys: readonly [string, string][]): Line {
+  return keys.flatMap(([k, label], i) => [
+    ...(i ? [{ t: ' · ', color: PALETTE.faint }] : []),
+    { t: k, color: PALETTE.claude, bold: true }, { t: ` ${label}`, color: PALETTE.subtle },
+  ])
+}
+
+/** What the daemon is doing now, its word and colour. */
+export function nowState(s: VoiceStatus): [string, string] {
+  if (s.muted || s.muted_here) return ['muted', PALETTE.err]
+  if (s.speaking) return ['speaking', PALETTE.warn]
+  if (s.generating) return ['preparing', PALETTE.ask]
+  return ['idle', PALETTE.dim]
+}
+
+export const PANE_LEGEND: [string, string][] = [
+  ['m', 'mute'], ['p', 'progress'], ['b', 'band'], ['e', 'engine'], ['s f', 'speed'],
+  ['1-5', 'sentences'], ['t', 'test'], ['x', 'stop'], ['d', 'doctor'],
+]
