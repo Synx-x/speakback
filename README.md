@@ -23,20 +23,21 @@ speakback install
 1. It checks for `mpv`, `systemctl` and `speakback` on `PATH`.
 2. It downloads the Kokoro model and voices and verifies their SHA-256 checksums.
 3. It writes the systemd user unit `speakback.service`.
-4. It backs up `~/.claude/settings.json`, then adds four hooks. Your other settings and hooks stay as they are.
+4. It backs up `~/.claude/settings.json`, then adds five hooks. Your other settings and hooks stay as they are.
 5. It starts the daemon and speaks a test sentence.
 
 Open a new Claude Code session. The next reply is spoken.
 
 ## How it works
 
-Four Claude Code hooks drive one daemon over a Unix socket.
+Five Claude Code hooks drive one daemon over a Unix socket.
 
 | Hook | What speakback does |
 | --- | --- |
 | `SessionStart` | Starts the daemon when it is not running. |
-| `Stop` | Speaks up to three sentences of the reply, at most 320 characters. |
-| `UserPromptSubmit` | Stops speech when you send a new prompt. |
+| `PostToolUse` | Speaks the first sentence of each new line Claude writes between tools. At most two such lines wait at once, so speech keeps pace. |
+| `Stop` | Speaks up to three whole sentences of the reply, at most 320 characters, and skips the sentences already spoken. |
+| `UserPromptSubmit` | Stops speech when you type a new prompt. Task notices and hook feedback do not stop it. |
 | `SessionEnd` | Lets the daemon exit two minutes after the last session ends. |
 
 The spoken summary leaves out code blocks, tables, links and URLs. The spoken summary reads a short code span such as `cli.py` as words. The spoken summary drops a long code span. The spoken summary never delays Claude, because every hook exits at once.
@@ -102,6 +103,7 @@ The band shows only while something needs you, in the same style as other bands:
 | Command | What it does |
 | --- | --- |
 | `/speakback` | Shows whether the daemon runs. |
+| `/speakback panel` | Opens the settings pane. The band's `v: voice` button opens it too: press `ctrl+x tab` to focus the band, then `v`. |
 | `/speakback mute [here]` | Mutes speech everywhere, or only in this project. |
 | `/speakback unmute [here]` | Turns speech back on. |
 | `/speakback voice <name>` | Picks a voice for the current engine. |

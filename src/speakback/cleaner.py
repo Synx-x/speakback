@@ -35,9 +35,27 @@ def _strip_markdown(text: str) -> str:
 def clean_for_speech(
     text: str, max_sentences: int = 3, max_chars: int = 320
 ) -> str:
+    return fit(sentences(text), max_sentences, max_chars)
+
+
+def sentences(text: str) -> list[str]:
+    """Split a markdown reply into the spoken sentences it holds."""
     clean = _strip_markdown(text)
-    sentences = re.split(r"(?<=[.!?])\s+", clean)
-    spoken = " ".join(sentences[:max_sentences]).strip()
-    if len(spoken) > max_chars:
-        spoken = spoken[:max_chars].rsplit(" ", 1)[0].strip()
-    return spoken
+    return [s for s in re.split(r"(?<=[.!?])\s+", clean) if s.strip()]
+
+
+def fit(parts: list[str], max_sentences: int, max_chars: int) -> str:
+    """Join whole sentences while they fit; cut only a lone first sentence, at a word."""
+    kept: list[str] = []
+    for sentence in parts[:max_sentences]:
+        if len(" ".join(kept + [sentence])) > max_chars:
+            break
+        kept.append(sentence)
+    if kept or not parts:
+        return " ".join(kept).strip()
+    return parts[0][:max_chars].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
+def key(sentence: str) -> str:
+    """The form two sentences are compared in to tell whether one was already spoken."""
+    return re.sub(r"[^a-z0-9]+", " ", sentence.lower()).strip()

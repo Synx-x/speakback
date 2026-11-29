@@ -14,6 +14,7 @@ DEFAULTS = {
     "chars": 320,
     "speed": 1.0,
     "band": "auto",
+    "progress": True,
 }
 
 BAND_MODES = ("auto", "on", "off")

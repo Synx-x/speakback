@@ -1,10 +1,10 @@
-import type { VoiceStatus } from '../types'
+import type { PanelControl, VoiceStatus } from '../types'
 
 const LABEL_WIDTH = 9
 const BAR_WIDTH = 5
 
 export const USAGE = [
-  'Usage: /speakback [status]',
+  'Usage: /speakback [status] | panel',
   '  mute [here] | unmute [here]',
   '  voice <name> | engine kokoro|f5',
   '  length <sentences> [chars] | speed <0.5-2.0>',
@@ -78,6 +78,8 @@ export function commandArgvs(args: string): string[][] | undefined {
   const [verb = 'status', ...rest] = args.trim().split(/\s+/).filter(Boolean)
   const one = rest[0]
   switch (verb) {
+    case 'panel':
+      return rest.length ? undefined : []
     case 'status':
     case 'doctor':
     case 'repair':
@@ -101,4 +103,84 @@ export function commandArgvs(args: string): string[][] | undefined {
     default:
       return undefined
   }
+}
+
+export const PANE_ID = 'speakback'
+export const PANE_TITLE = 'speakback'
+
+/** Stock voices offered as one-press picks; any other name or blend goes in the field. */
+export const VOICE_PICKS = ['af_heart', 'af_bella', 'af_nova', 'am_echo', 'bf_emma', 'bm_george']
+
+const BAND_ORDER = ['auto', 'on', 'off'] as const
+const SPEED_MIN = 0.5
+const SPEED_MAX = 2.0
+const SPEED_STEP = 0.1
+
+export function nextBand(mode: string): string {
+  const i = BAND_ORDER.indexOf(mode as (typeof BAND_ORDER)[number])
+  return BAND_ORDER[(i + 1) % BAND_ORDER.length] ?? 'auto'
+}
+
+export function stepSpeed(speed: number, delta: number): string {
+  const next = Math.round((speed + delta) * 10) / 10
+  return String(Math.max(SPEED_MIN, Math.min(SPEED_MAX, next)))
+}
+
+/** Every setting the pane edits, in the order it draws them. Each press runs one CLI call. */
+export function panelControls(s: VoiceStatus): PanelControl[] {
+  const progress = s.progress ?? true
+  return [
+    {
+      key: 'mute', hotkey: 'm', label: 'speech',
+      value: s.muted ? 'muted' : 'on',
+      argv: [s.muted ? 'unmute' : 'mute'],
+    },
+    {
+      key: 'progress', hotkey: 'p', label: 'progress',
+      value: progress ? 'spoken while working' : 'off',
+      argv: ['config', 'set', 'progress', progress ? 'false' : 'true'],
+    },
+    {
+      key: 'band', hotkey: 'b', label: 'band',
+      value: s.band,
+      argv: ['config', 'set', 'band', nextBand(s.band)],
+    },
+    {
+      key: 'engine', hotkey: 'e', label: 'engine',
+      value: s.engine_setting,
+      argv: ['config', 'set', 'engine', s.engine_setting === 'kokoro' ? 'f5' : 'kokoro'],
+    },
+    {
+      key: 'slower', hotkey: 's', label: 'speed',
+      value: `${s.speed}x  (s slower · f faster)`,
+      argv: ['config', 'set', 'speed', stepSpeed(s.speed, -SPEED_STEP)],
+    },
+    {
+      key: 'faster', hotkey: 'f', label: 'faster',
+      value: '',
+      argv: ['config', 'set', 'speed', stepSpeed(s.speed, SPEED_STEP)],
+    },
+  ]
+}
+
+/** Sentences per summary, pressed with a digit. */
+export function sentenceControls(s: VoiceStatus): PanelControl[] {
+  return [1, 2, 3, 4, 5].map(n => ({
+    key: `sentences-${n}`,
+    hotkey: String(n),
+    label: String(n),
+    value: n === s.sentences ? 'on' : '',
+    argv: ['config', 'set', 'sentences', String(n)],
+  }))
+}
+
+/** One-press voice picks: the blend profiles first, then a few stock voices. */
+export function voiceControls(s: VoiceStatus): PanelControl[] {
+  const names = [...(s.profiles ?? []), ...VOICE_PICKS.filter(v => !(s.profiles ?? []).includes(v))]
+  return names.map(name => ({
+    key: `voice-${name}`,
+    label: name,
+    value: name === s.voice ? 'on' : '',
+    argv: ['config', 'set', 'voice', name],
+  }))
 }

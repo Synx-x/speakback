@@ -124,3 +124,29 @@ def test_status_json_when_daemon_down(monkeypatch, tmp_path, capsys):
     assert data["muted_here"] is True
     assert data["config_error"] is None
     assert data["band"] == "auto"
+
+
+def test_status_json_carries_every_setting_the_panel_edits(capsys, tmp_path, monkeypatch):
+    import json
+
+    from speakback import cli, config
+
+    config.config_path().parent.mkdir(parents=True, exist_ok=True)
+    config.config_path().with_name("voices.toml").write_text("[warm]\naf_heart = 1\n")
+    cli.main(["status", "--json"])
+    data = json.loads(capsys.readouterr().out)
+    assert data["progress"] is True
+    assert data["chars"] == 320
+    assert data["profiles"] == ["warm"]
+
+
+def test_say_and_stop_report_a_missing_daemon(capsys, monkeypatch):
+    from speakback import cli, protocol
+
+    def down(command, timeout=1.0):
+        raise protocol.DaemonUnavailable("no daemon")
+
+    monkeypatch.setattr(protocol, "send", down)
+    assert cli.main(["say", "hello"]) == 1
+    assert cli.main(["stop"]) == 1
+    assert capsys.readouterr().out.count("not running") == 2

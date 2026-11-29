@@ -212,3 +212,95 @@ def test_status_reports_current_speech_progress_and_last(tmp_path):
         assert status["last"]["at"] > 0
     finally:
         instance.shutdown()
+
+
+def _write_tone(path, loud_seconds, quiet_seconds):
+    import math
+    import struct
+    import wave
+
+    rate = 8000
+    frames = [int(20000 * math.sin(i / 3)) for i in range(int(rate * loud_seconds))]
+    frames += [0] * int(rate * quiet_seconds)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(struct.pack(f"<{len(frames)}h", *frames))
+
+
+def test_levels_give_one_loudness_value_per_50_ms(tmp_path):
+    from speakback.daemon import LEVEL_STEP, _levels
+
+    path = tmp_path / "tone.wav"
+    _write_tone(path, 0.5, 0.5)
+    levels = _levels(path)
+    assert LEVEL_STEP == 0.05
+    assert len(levels) == 20
+    assert max(levels) == 1.0
+    assert all(v > 0.9 for v in levels[:10])
+    assert all(v == 0.0 for v in levels[10:])
+
+
+def test_levels_of_silence_or_a_bad_file(tmp_path):
+    from speakback.daemon import _levels
+
+    silent = tmp_path / "silent.wav"
+    _write_wav(silent, 0.2)
+    assert _levels(silent) == [0.0, 0.0, 0.0, 0.0]
+    broken = tmp_path / "broken.wav"
+    broken.write_bytes(b"not a wav")
+    assert _levels(broken) is None
+
+
+def test_status_carries_levels_while_speaking_and_generating_before(tmp_path):
+    import threading
+
+    from speakback.daemon import Daemon
+
+    gate = threading.Event()
+
+    class ToneEngine:
+        name = "tone"
+
+        def available(self):
+            return True, ""
+
+        def synthesize(self, text, voice, speed=1.0):
+            gate.wait(3)
+            path = tmp_path / "t.wav"
+            _write_tone(path, 0.1, 0.1)
+            return path
+
+    player = HoldingPlayer()
+    instance = Daemon(ToneEngine(), player)
+    try:
+        instance.handle({"cmd": "speak", "text": "Tone.", "voice": None})
+        deadline = time.monotonic() + 3
+        while not instance.handle({"cmd": "status"})["generating"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert instance.handle({"cmd": "status"})["generating"] is True
+        gate.set()
+        while not instance.handle({"cmd": "status"})["speaking"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        status = instance.handle({"cmd": "status"})
+        assert status["generating"] is False
+        assert status["speaking"]["levels"] == [1.0, 1.0, 0.0, 0.0]
+        player.release.set()
+    finally:
+        gate.set()
+        instance.shutdown()
+
+
+def test_progress_lines_are_capped_and_never_drop_a_summary(daemon, fake_engine):
+    fake_engine.gate.clear()
+    daemon.handle({"cmd": "speak", "text": "first", "voice": None})
+    deadline = time.monotonic() + 2
+    while not fake_engine.calls and time.monotonic() < deadline:
+        time.sleep(0.01)
+    for n in range(4):
+        daemon.handle({"cmd": "speak", "text": f"p{n}", "voice": None, "kind": "progress"})
+    daemon.handle({"cmd": "speak", "text": "summary", "voice": None})
+    queued = [item[1] for item in list(daemon._queue.queue)]
+    assert queued == ["p2", "p3", "summary"]
+    fake_engine.gate.set()
