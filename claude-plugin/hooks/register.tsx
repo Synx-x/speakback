@@ -1,12 +1,22 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ElementConstructor, EngineInterface, RasterProps, Register } from 'claude-code'
 
 import type { VoiceStatus } from '../types'
+import { encode, rippleRow, waveRow } from './wave'
 import {
   bandRows,
   commandArgvs,
+  between,
+  heading,
   isActive,
+  kv,
+  legend,
+  type Line,
+  nowState,
+  PALETTE,
   PANE_ID,
+  PANE_LEGEND,
+  rule,
   PANE_TITLE,
   panelControls,
   sentenceControls,
@@ -119,10 +129,54 @@ async function readStatus($: EngineInterface, now: number): Promise<VoiceStatus>
   return { ...next, hint: next.hint ?? 'daemon not answering' }
 }
 
+// The band's waveform: drawn once as a Raster, then repainted by blit between polls.
+const WAVE_KEY = 'wave'
+const WAVE_TICK_MS = 50
+const wave = {
+  requestId: '',
+  columns: 0,
+  timer: undefined as { cancel: () => void } | undefined,
+  // The last polled clip position, and the clock reading it was polled at.
+  elapsed: 0,
+  at: 0,
+  phase: 0,
+}
+
+function waveCells(s: VoiceStatus | null, now: number, columns: number): string | null {
+  if (!s || s.down) return null
+  const sp = s.speaking
+  if (sp && sp.levels && sp.levels.length && sp.duration) {
+    const elapsed = wave.at ? wave.elapsed + (now - wave.at) / 1000 : sp.elapsed
+    return encode(waveRow(sp.levels, Math.min(elapsed, sp.duration), sp.duration, columns))
+  }
+  if (!sp && s.generating) return encode(rippleRow(now / 1000, s.queued, columns))
+  return null
+}
+
+function syncWave($: EngineInterface, s: VoiceStatus, now: number): void {
+  if (s.speaking) {
+    wave.elapsed = s.speaking.elapsed
+    wave.at = now
+  }
+  const animate = !!wave.requestId && (!!s.speaking?.levels?.length || (!s.speaking && !!s.generating))
+  if (animate && !wave.timer) {
+    wave.timer = $.clock.every(WAVE_TICK_MS, () => {
+      void (async () => {
+        const cells = waveCells(await read($, status), await $.clock.now(), wave.columns)
+        if (cells) await $.ui.blit({ requestId: wave.requestId, key: WAVE_KEY, cells })
+      })().catch(() => undefined)
+    })
+  } else if (!animate && wave.timer) {
+    wave.timer.cancel()
+    wave.timer = undefined
+  }
+}
+
 async function poll($: EngineInterface): Promise<VoiceStatus> {
   const now = await $.clock.now()
   const next = await readStatus($, now)
   await update($, status, () => next)
+  syncWave($, next, now)
   // The status line is shared: write only our own text, and clear only what we wrote.
   const text = statusText(next)
   if (text !== undefined) {
@@ -208,84 +262,118 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
+    const columns = Math.max(28, ((e.props as { bodyColumns?: number }).bodyColumns ?? 48) - 1)
     const s = await read($, status)
     const last = await read($, note)
+
+    const line = (ln: Line, k: string) => (
+      <Text key={k}>
+        {ln.length === 0 ? ' ' : ln.map((sp, i) => (
+          <Text key={`${k}-${i}`} {...(sp.color ? { color: sp.color } : {})} {...(sp.bold ? { bold: true } : {})} {...(sp.dim ? { dimColor: true } : {})}>
+            {sp.t}
+          </Text>
+        ))}
+      </Text>
+    )
+    // A row as a Button: the terminal draws its hotkey as `m: ` before the row.
+    const pressable = (ln: Line, k: string, onPress: () => void, hotkey?: string) => (
+      <Button key={k} plain onPress={onPress} {...(hotkey ? { hotkey } : {})}>
+        {ln.map((sp, i) => (
+          <Text key={`${k}-${i}`} {...(sp.color ? { color: sp.color } : {})} {...(sp.bold ? { bold: true } : {})}>
+            {sp.t}
+          </Text>
+        ))}
+      </Button>
+    )
+    const header = (right: string) => [
+      line(between([{ t: '▌ ', color: PALETTE.claude }, { t: 'speakback', bold: true }, { t: ' 0.1.0', color: PALETTE.dim }],
+        [{ t: right, color: PALETTE.claude, bold: true }], columns), 'h0'),
+    ]
+
     if (!s || s.down) {
       return (
         <Box flexDirection="column">
-          <Text>daemon down · {s?.hint ?? 'no status yet'}</Text>
-          <Button key="repair" hotkey="r" plain onPress={() => act($, 'repair', ['repair'])}>repair</Button>
+          {header('VOICE PANE')}
+          {line([{ t: '▌ ', color: PALETTE.claude }, { t: 'daemon down', color: PALETTE.err, bold: true }], 'h1')}
+          <Text> </Text>
+          {line(kv('reason', s?.hint ?? 'no status yet', columns), 'why')}
+          {pressable([{ t: 'run speakback repair', color: PALETTE.claude }], 'repair', () => act($, 'repair', ['repair']), 'r')}
+          <Text> </Text>
+          {line([rule(columns - 2)], 'fr')}
+          {line(legend([['r', 'repair']]), 'legend')}
         </Box>
       )
     }
-    const now = s.speaking
-      ? `speaking "${s.speaking.text}" ${Math.round(s.speaking.elapsed)}s/${Math.round(s.speaking.duration ?? 0)}s`
-      : s.generating
-        ? 'preparing audio'
-        : 'idle'
+
+    const [state, stateColor] = nowState(s)
     const controls = panelControls(s)
+    const by = (key: string) => controls.find(c => c.key === key)!
+    const onOff = (isOn: boolean) => (isOn ? PALETTE.ok : PALETTE.dim)
+    const setting = (key: string, label: string, value: string, color: string) => {
+      const c = by(key)
+      return pressable([{ t: label.padEnd(10), color: PALETTE.dim }, { t: value, color }], c.key, () => act($, c.label, c.argv), c.hotkey)
+    }
+    const progress = s.progress ?? true
+    const playing = s.speaking
+      ? `"${s.speaking.text}"  ${Math.round(s.speaking.elapsed)}s/${Math.round(s.speaking.duration ?? 0)}s`
+      : s.generating ? 'making audio…' : 'nothing playing'
+
     return (
       <Box flexDirection="column">
-        <Text bold>live</Text>
-        <Text>  {now} · {s.queued} queued</Text>
-        {s.last && <Text dimColor>  last "{s.last.text}"</Text>}
+        {header('VOICE PANE')}
+        {line([{ t: '▌ ', color: PALETTE.claude }, { t: `daemon running · ${s.engine || s.engine_setting}`, color: PALETTE.dim }], 'h1')}
         <Text> </Text>
-        <Text bold>settings</Text>
-        {controls.filter(c => c.key !== 'slower' && c.key !== 'faster').map(c => (
-          <Box key={`row-${c.key}`} flexDirection="row">
-            <Button key={c.key} hotkey={c.hotkey} plain onPress={() => act($, c.label, c.argv)}>
-              {c.label.padEnd(9)}
-            </Button>
-            <Text> {c.value}</Text>
+
+        <Box key="sec-now" flexDirection="column" marginBottom={1}>
+          {line(heading('now', state, stateColor, s.queued ? `${s.queued} queued` : '', columns), 'now-h')}
+          {line(kv('playing', playing, columns, s.speaking ? PALETTE.fg : PALETTE.dim), 'now-0')}
+          {s.last && line(kv('last', `"${s.last.text}"`, columns, PALETTE.dim), 'now-1')}
+        </Box>
+
+        <Box key="sec-settings" flexDirection="column" marginBottom={1}>
+          {line(heading('settings', s.muted ? 'muted' : 'on', s.muted ? PALETTE.err : PALETTE.ok, '', columns - 3), 'set-h')}
+          {setting('mute', 'speech', s.muted ? 'muted' : 'on', s.muted ? PALETTE.err : PALETTE.ok)}
+          {setting('progress', 'progress', progress ? 'spoken while working' : 'off', onOff(progress))}
+          {setting('band', 'band', s.band, s.band === 'off' ? PALETTE.dim : PALETTE.fg)}
+          {setting('engine', 'engine', s.engine_setting, PALETTE.fg)}
+          <Box key="row-speed" flexDirection="row" columnGap={2}>
+            {pressable([{ t: 'slower', color: PALETTE.dim }], 'slower', () => act($, 'speed', by('slower').argv), 's')}
+            {line([{ t: `${s.speed}x`, color: PALETTE.fg, bold: true }], 'speed-v')}
+            {pressable([{ t: 'faster', color: PALETTE.dim }], 'faster', () => act($, 'speed', by('faster').argv), 'f')}
           </Box>
-        ))}
-        <Box key="row-speed" flexDirection="row">
-          <Text>speed      {s.speed}x   </Text>
-          {controls.filter(c => c.key === 'slower' || c.key === 'faster').map(c => (
-            <Box key={`wrap-${c.key}`} flexDirection="row">
-              <Button key={c.key} hotkey={c.hotkey} plain onPress={() => act($, 'speed', c.argv)}>
-                {c.key}
-              </Button>
-              <Text>  </Text>
-            </Box>
-          ))}
+          <Box key="row-sentences" flexDirection="row" columnGap={1}>
+            {line([{ t: '   sentences ', color: PALETTE.dim }], 'sent-l')}
+            {sentenceControls(s).map(c =>
+              pressable([{ t: c.value ? '●' : '○', color: c.value ? PALETTE.claude : PALETTE.subtle }], c.key, () => act($, 'sentences', c.argv), c.hotkey),
+            )}
+          </Box>
         </Box>
-        <Box key="row-sentences" flexDirection="row">
-          <Text>sentences  </Text>
-          {sentenceControls(s).map(c => (
-            <Box key={`wrap-${c.key}`} flexDirection="row">
-              <Button key={c.key} hotkey={c.hotkey} plain dimColor={!c.value} onPress={() => act($, 'sentences', c.argv)}>
-                {c.value ? '●' : '○'}
-              </Button>
-              <Text> </Text>
-            </Box>
-          ))}
+
+        <Box key="sec-voice" flexDirection="column" marginBottom={1}>
+          {line(heading('voice', s.voice, PALETTE.claude, '', columns), 'voice-h')}
+          <Box key="row-voices" flexDirection="row" flexWrap="wrap" columnGap={2}>
+            {voiceControls(s).map(c =>
+              pressable([{ t: c.value ? `● ${c.label}` : `○ ${c.label}`, color: c.value ? PALETTE.claude : PALETTE.dim }], c.key, () => act($, 'voice', c.argv)),
+            )}
+          </Box>
+          <Input
+            key="voice-field"
+            label="blend "
+            placeholder="af_bella:0.5,af_heart:0.5"
+            submitLabel="set"
+            onSubmit={value => (value.trim() ? act($, 'voice', ['config', 'set', 'voice', value.trim()]) : undefined)}
+          />
         </Box>
+
+        <Box key="row-actions" flexDirection="row" columnGap={3}>
+          {pressable([{ t: 'test voice', color: PALETTE.claude }], 'test', () => act($, 'test', ['say', TEST_LINE]), 't')}
+          {pressable([{ t: 'stop', color: PALETTE.fg }], 'stop', () => act($, 'stop', ['stop']), 'x')}
+          {pressable([{ t: 'doctor', color: PALETTE.fg }], 'doctor', () => act($, 'doctor', ['doctor']), 'd')}
+        </Box>
+        {last ? line(kv('result', last, columns, PALETTE.dim), 'note') : null}
         <Text> </Text>
-        <Text bold>voice  <Text dimColor>{s.voice}</Text></Text>
-        <Box key="row-voices" flexDirection="row" flexWrap="wrap">
-          {voiceControls(s).map(c => (
-            <Button key={c.key} plain dimColor={!c.value} onPress={() => act($, 'voice', c.argv)}>
-              {` ${c.label} `}
-            </Button>
-          ))}
-        </Box>
-        <Input
-          key="voice-field"
-          label="any voice or blend "
-          placeholder="af_bella:0.5,af_heart:0.5"
-          submitLabel="set"
-          onSubmit={value => (value.trim() ? act($, 'voice', ['config', 'set', 'voice', value.trim()]) : undefined)}
-        />
-        <Text> </Text>
-        <Box key="row-actions" flexDirection="row">
-          <Button key="test" hotkey="t" plain onPress={() => act($, 'test', ['say', TEST_LINE])}>test voice</Button>
-          <Text>   </Text>
-          <Button key="stop" hotkey="x" plain onPress={() => act($, 'stop', ['stop'])}>stop</Button>
-          <Text>   </Text>
-          <Button key="doctor" hotkey="d" plain onPress={() => act($, 'doctor', ['doctor'])}>doctor</Button>
-        </Box>
-        {last && <Text dimColor>{last}</Text>}
+        {line([rule(columns - 2)], 'fr')}
+        {line(legend(PANE_LEGEND), 'legend')}
       </Box>
     )
   })
@@ -293,12 +381,29 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e)
     if (e.props.hasSurvey) return below
-    const rows = bandRows(await read($, status))
-    if (!rows.length) return below
+    const current = await read($, status)
+    const columns = Math.max(24, Math.min(512, (e.props as { bodyColumns?: number }).bodyColumns ?? 80))
+    const now = await $.clock.now()
+    // The terminal draws the waveform; other surfaces, and daemons without levels, keep the text bar.
+    const cells = e.surface === 'terminal' ? waveCells(current, now, columns) : null
+    if (cells) {
+      wave.requestId = e.requestId
+      wave.columns = columns
+      if (current) syncWave($, current, now)
+    }
+    const shown = cells && current?.speaking ? { ...current, speaking: { ...current.speaking, duration: null } } : current
+    let rows = bandRows(shown)
+    if (cells && current && !current.speaking) rows = rows.filter(r => !r.includes('queued'))
+    if (!rows.length && !cells) return below
     const { Box, Text, Button } = $.ui.resolve(e)
+    // Raster exists on the terminal table alone, which `cells` already requires.
+    const Raster = ($.ui.resolve(e) as unknown as { Raster: ElementConstructor<RasterProps> }).Raster
+    const waveEl = cells ? <Raster key={WAVE_KEY} columns={columns} rows={1} cells={cells} /> : null
+    const speaking = !!current?.speaking
     return (
       <Box flexDirection="column">
-        {rows.map((row, i) =>
+        {!speaking && waveEl}
+        {rows.flatMap((row, i) => [
           i === rows.length - 1 ? (
             <Box key={`speakback-${i}`} flexDirection="row">
               <Text dimColor>{row}</Text>
@@ -312,7 +417,8 @@ export const register: Register = on => {
               {row}
             </Text>
           ),
-        )}
+          ...(speaking && i === 0 && waveEl ? [waveEl] : []),
+        ])}
         {below}
       </Box>
     )
