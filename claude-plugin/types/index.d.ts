@@ -47,6 +47,8 @@ declare module 'claude-code' {
       status: Shaped<VoiceStatus | null>
       /** The pane's last action and what the CLI answered. */
       note: Shaped<string>
+      /** Which pane sections the person folded shut. */
+      folds: Shaped<Record<string, boolean>>
     }
   }
 }

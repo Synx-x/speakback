@@ -214,8 +214,8 @@ export function rule(columns: number): Span {
 }
 
 /** A section heading: `▾ name badge extra ─────`, as the kit draws its sections. */
-export function heading(name: string, badge: string, badgeColor: string, extra: string, columns: number): Line {
-  const left: Line = [{ t: `▾ ${name}`, bold: true }, { t: ' ' }, { t: badge, color: badgeColor, bold: true }]
+export function heading(name: string, badge: string, badgeColor: string, extra: string, columns: number, isFolded = false): Line {
+  const left: Line = [{ t: `${isFolded ? '▸' : '▾'} ${name}`, bold: true }, { t: ' ' }, { t: badge, color: badgeColor, bold: true }]
   if (extra) left.push({ t: `  ${extra}`, color: PALETTE.dim })
   return [...left, { t: ' ' }, rule(columns - textWidth(left) - 1)]
 }
@@ -241,7 +241,14 @@ export function nowState(s: VoiceStatus): [string, string] {
   return ['idle', PALETTE.dim]
 }
 
+/** Each pane section and the key that folds it. Letters only: digits set sentences. */
+export const SECTIONS = [
+  { id: 'now', hotkey: 'n' }, { id: 'settings', hotkey: 'g' }, { id: 'voice', hotkey: 'o' },
+] as const
+export type SectionId = (typeof SECTIONS)[number]['id']
+
 export const PANE_LEGEND: [string, string][] = [
+  ['n g o', 'fold'],
   ['m', 'mute'], ['p', 'progress'], ['b', 'band'], ['e', 'engine'], ['s f', 'speed'],
   ['1-5', 'sentences'], ['t', 'test'], ['x', 'stop'], ['d', 'doctor'],
 ]

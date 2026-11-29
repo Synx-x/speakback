@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { ElementConstructor, EngineInterface, RasterProps, Register } from 'claude-code'
+import type { ElementConstructor, EngineInterface, RasterProps, Register, RenderChildren } from 'claude-code'
 
 import type { VoiceStatus } from '../types'
 import { encode, rippleRow, waveRow } from './wave'
@@ -31,6 +31,15 @@ const status = atom({ plugin: 'speakback', key: 'status' } as const, null, {
 
 const note = atom({ plugin: 'speakback', key: 'note' } as const, '', { shape: 'note-1' })
 
+const folds = atom({ plugin: 'speakback', key: 'folds' } as const, {} as Record<string, boolean>, { shape: 'folds-1' })
+
+async function toggleFold($: EngineInterface, id: string): Promise<void> {
+  await update($, folds, f => ({ ...f, [id]: !f[id] }))
+  // Folding can remove the element that held the focus ring, which drops the pane's
+  // focus and its hotkeys. Keep the ring on the heading that was pressed.
+  await $.ui.focus({ requestId: PANE_ID, key: `fold-${id}` }).catch(() => undefined)
+}
+
 const TEST_LINE = 'This is how replies will sound with these settings.'
 const PANE_TICK_MS = 1000
 
@@ -38,7 +47,7 @@ const PANE_TICK_MS = 1000
 const pane = { timer: undefined as { cancel: () => void } | undefined }
 
 async function openPane($: EngineInterface): Promise<void> {
-  await $.ui.open({ id: PANE_ID, title: PANE_TITLE, focus: true })
+  await $.ui.open({ id: PANE_ID, title: PANE_TITLE, focus: true, backgroundColor: 'transparent' })
   if (!pane.timer) pane.timer = $.clock.every(PANE_TICK_MS, () => void poll($).catch(() => undefined))
   await poll($)
 }
@@ -265,6 +274,14 @@ export const register: Register = on => {
     const columns = Math.max(28, ((e.props as { bodyColumns?: number }).bodyColumns ?? 48) - 1)
     const s = await read($, status)
     const last = await read($, note)
+    const folded = await read($, folds)
+    // A section heading is a toggle: pressing it, or its key, folds the body away.
+    const section = (id: string, hotkey: string, ln: (isFolded: boolean) => Line, body: () => RenderChildren) => (
+      <Box key={`sec-${id}`} flexDirection="column" marginBottom={1}>
+        {pressable(ln(!!folded[id]), `fold-${id}`, () => toggleFold($, id), hotkey)}
+        {folded[id] ? null : body()}
+      </Box>
+    )
 
     const line = (ln: Line, k: string) => (
       <Text key={k}>
@@ -324,46 +341,43 @@ export const register: Register = on => {
         {line([{ t: '▌ ', color: PALETTE.claude }, { t: `daemon running · ${s.engine || s.engine_setting}`, color: PALETTE.dim }], 'h1')}
         <Text> </Text>
 
-        <Box key="sec-now" flexDirection="column" marginBottom={1}>
-          {line(heading('now', state, stateColor, s.queued ? `${s.queued} queued` : '', columns), 'now-h')}
-          {line(kv('playing', playing, columns, s.speaking ? PALETTE.fg : PALETTE.dim), 'now-0')}
-          {s.last && line(kv('last', `"${s.last.text}"`, columns, PALETTE.dim), 'now-1')}
-        </Box>
+        {section('now', 'n', f => heading('now', state, stateColor, s.queued ? `${s.queued} queued` : '', columns - 3, f), () => [
+          line(kv('playing', playing, columns, s.speaking ? PALETTE.fg : PALETTE.dim), 'now-0'),
+          s.last ? line(kv('last', `"${s.last.text}"`, columns, PALETTE.dim), 'now-1') : null,
+        ])}
 
-        <Box key="sec-settings" flexDirection="column" marginBottom={1}>
-          {line(heading('settings', s.muted ? 'muted' : 'on', s.muted ? PALETTE.err : PALETTE.ok, '', columns - 3), 'set-h')}
-          {setting('mute', 'speech', s.muted ? 'muted' : 'on', s.muted ? PALETTE.err : PALETTE.ok)}
-          {setting('progress', 'progress', progress ? 'spoken while working' : 'off', onOff(progress))}
-          {setting('band', 'band', s.band, s.band === 'off' ? PALETTE.dim : PALETTE.fg)}
-          {setting('engine', 'engine', s.engine_setting, PALETTE.fg)}
+        {section('settings', 'g', f => heading('settings', s.muted ? 'muted' : 'on', s.muted ? PALETTE.err : PALETTE.ok, '', columns - 3, f), () => [
+          setting('mute', 'speech', s.muted ? 'muted' : 'on', s.muted ? PALETTE.err : PALETTE.ok),
+          setting('progress', 'progress', progress ? 'spoken while working' : 'off', onOff(progress)),
+          setting('band', 'band', s.band, s.band === 'off' ? PALETTE.dim : PALETTE.fg),
+          setting('engine', 'engine', s.engine_setting, PALETTE.fg),
           <Box key="row-speed" flexDirection="row" columnGap={2}>
             {pressable([{ t: 'slower', color: PALETTE.dim }], 'slower', () => act($, 'speed', by('slower').argv), 's')}
             {line([{ t: `${s.speed}x`, color: PALETTE.fg, bold: true }], 'speed-v')}
             {pressable([{ t: 'faster', color: PALETTE.dim }], 'faster', () => act($, 'speed', by('faster').argv), 'f')}
-          </Box>
+          </Box>,
           <Box key="row-sentences" flexDirection="row" columnGap={1}>
             {line([{ t: '   sentences ', color: PALETTE.dim }], 'sent-l')}
             {sentenceControls(s).map(c =>
               pressable([{ t: c.value ? '●' : '○', color: c.value ? PALETTE.claude : PALETTE.subtle }], c.key, () => act($, 'sentences', c.argv), c.hotkey),
             )}
-          </Box>
-        </Box>
+          </Box>,
+        ])}
 
-        <Box key="sec-voice" flexDirection="column" marginBottom={1}>
-          {line(heading('voice', s.voice, PALETTE.claude, '', columns), 'voice-h')}
+        {section('voice', 'o', f => heading('voice', s.voice, PALETTE.claude, '', columns - 3, f), () => [
           <Box key="row-voices" flexDirection="row" flexWrap="wrap" columnGap={2}>
             {voiceControls(s).map(c =>
               pressable([{ t: c.value ? `● ${c.label}` : `○ ${c.label}`, color: c.value ? PALETTE.claude : PALETTE.dim }], c.key, () => act($, 'voice', c.argv)),
             )}
-          </Box>
+          </Box>,
           <Input
             key="voice-field"
             label="blend "
             placeholder="af_bella:0.5,af_heart:0.5"
             submitLabel="set"
             onSubmit={value => (value.trim() ? act($, 'voice', ['config', 'set', 'voice', value.trim()]) : undefined)}
-          />
-        </Box>
+          />,
+        ])}
 
         <Box key="row-actions" flexDirection="row" columnGap={3}>
           {pressable([{ t: 'test voice', color: PALETTE.claude }], 'test', () => act($, 'test', ['say', TEST_LINE]), 't')}
