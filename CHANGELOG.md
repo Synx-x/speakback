@@ -4,6 +4,10 @@ All notable changes to speakback are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- Kokoro voice blends. The voice setting takes an inline blend such as `af_bella:0.5,af_heart:0.5`, or a profile name from `~/.config/speakback/voices.toml`. Weights are scaled to sum to 1.
+
 ## [0.1.0] - 2026-11-28
 
 First release. speakback makes a Claude Code session speak a short summary of each reply.

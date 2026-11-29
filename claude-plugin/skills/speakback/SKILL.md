@@ -17,6 +17,7 @@ Run these in a shell, or as `/speakback ...` inside Claude Code. A change applie
 | Mute this project only | `speakback mute --here` |
 | Turn speech back on | `speakback unmute` or `speakback unmute --here` |
 | Pick a voice | `speakback config set voice <name>` |
+| Blend Kokoro voices | `speakback config set voice af_bella:0.5,af_heart:0.5`, or a profile name from `~/.config/speakback/voices.toml` |
 | Pick an engine | `speakback config set engine kokoro` or `f5` |
 | Speak fewer or more sentences | `speakback config set sentences 2` |
 | Change the rate | `speakback config set speed 1.2` |

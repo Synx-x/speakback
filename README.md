@@ -113,6 +113,25 @@ The band shows only while something needs you, in the same style as other bands:
 
 The same settings live in `~/.config/speakback/config.toml`. The `speakback config`, `speakback mute` and `speakback unmute` commands edit them from a shell. A change applies to the next reply.
 
+### Voice blends
+
+Kokoro mixes stock voices by weight. Set the voice to an inline blend:
+
+```
+speakback config set voice af_bella:0.5,af_heart:0.25,af_nicole:0.25
+```
+
+Or name the blend in `~/.config/speakback/voices.toml` and set the voice to that name:
+
+```toml
+[crisp_warm_blend]
+af_bella = 0.5
+af_heart = 0.25
+af_nicole = 0.25
+```
+
+speakback scales the weights to sum to 1, so any positive numbers work. When a blend names an unknown voice, Kokoro refuses it, the daemon log names the voice, and that reply stays silent.
+
 ## Plugins
 
 An engine plugin registers a class in the `speakback.engines` entry-point group. The class has a `name`, an `available()` method that returns `(ok, reason)`, and `synthesize(text, voice)`, which returns a WAV path. When a plugin engine is unavailable, speakback falls back to Kokoro.
