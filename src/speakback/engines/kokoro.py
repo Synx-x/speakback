@@ -5,6 +5,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from speakback import voices
 from speakback.models import MODEL_FILES, default_model_dir
 
 DEFAULT_VOICE = "af_heart"
@@ -41,11 +42,20 @@ class KokoroEngine:
                 )
             return self._model
 
+    def style(self, voice: str | None):
+        """Turn a voice setting into a stock name or a weighted mix of voice styles."""
+        resolved = voices.resolve(voice) or DEFAULT_VOICE
+        model = self._load()
+        voices.check_names(resolved, model.get_voices())
+        if isinstance(resolved, str):
+            return resolved
+        return sum(weight * model.get_voice_style(name) for name, weight in resolved)
+
     def synthesize(self, text: str, voice: str | None, speed: float = 1.0) -> Path:
         import soundfile
 
         model = self._load()
-        audio, rate = model.create(text, voice=voice or DEFAULT_VOICE, speed=speed, lang="en-us")
+        audio, rate = model.create(text, voice=self.style(voice), speed=speed, lang="en-us")
         self.out_dir.mkdir(parents=True, exist_ok=True)
         path = self.out_dir / f"{uuid.uuid4().hex}.wav"
         soundfile.write(str(path), audio, rate)
