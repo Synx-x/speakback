@@ -13,11 +13,42 @@ logger = logging.getLogger("speakback.daemon")
 
 
 BAND_TEXT_LIMIT = 48
+# Progress lines waiting at once; an older one drops so speech never falls far behind.
+PROGRESS_LIMIT = 2
 
 
 def _band_text(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= BAND_TEXT_LIMIT else text[: BAND_TEXT_LIMIT - 1] + "…"
+
+
+LEVEL_STEP = 0.05
+
+
+def _levels(wav) -> list[float] | None:
+    """Return the loudness of each 50 ms slice of a 16-bit WAV, scaled so the loudest is 1."""
+    import array
+    import math
+    import sys
+    import wave
+
+    try:
+        with wave.open(str(wav)) as handle:
+            if handle.getsampwidth() != 2:
+                return None
+            channels = handle.getnchannels()
+            step = max(1, int(handle.getframerate() * LEVEL_STEP)) * channels
+            samples = array.array("h", handle.readframes(handle.getnframes()))
+    except Exception:
+        return None
+    if sys.byteorder == "big":
+        samples.byteswap()
+    rms = []
+    for start in range(0, len(samples), step):
+        chunk = samples[start:start + step]
+        rms.append(math.sqrt(sum(s * s for s in chunk) / len(chunk)) if chunk else 0.0)
+    peak = max(rms, default=0.0)
+    return [round(v / peak, 2) if peak else 0.0 for v in rms]
 
 
 def _duration(wav) -> float | None:
@@ -55,6 +86,7 @@ class Daemon:
         self._lock = threading.Lock()
         self._closed = threading.Event()
         self._speaking: dict | None = None
+        self._generating = False
         self._last: dict | None = None
         self._worker = threading.Thread(target=self._run, daemon=True)
         self._worker.start()
@@ -76,12 +108,14 @@ class Daemon:
             with self._lock:
                 speaking = dict(self._speaking) if self._speaking else None
                 last = dict(self._last) if self._last else None
+                generating = self._generating
             if speaking:
                 speaking["elapsed"] = round(time.monotonic() - speaking.pop("started"), 1)
             return {
                 "ok": True,
                 "queued": self._queue.qsize(),
                 "busy": self.player.busy(),
+                "generating": generating,
                 "engine": self.engine.name,
                 "speaking": speaking,
                 "last": last,
@@ -96,15 +130,28 @@ class Daemon:
     def _speak(self, command: dict) -> dict:
         text = (command.get("text") or "").strip()
         if text:
+            kind = "progress" if command.get("kind") == "progress" else "summary"
             with self._lock:
+                if kind == "progress":
+                    self._drop_old_progress()
                 self._queue.put((
                     self._generation,
                     text,
                     command.get("voice"),
                     command.get("engine"),
                     float(command.get("speed") or 1.0),
+                    kind,
                 ))
         return {"ok": True}
+
+    def _drop_old_progress(self) -> None:
+        """Keep room for one more progress line by dropping the oldest waiting one."""
+        with self._queue.mutex:
+            items = self._queue.queue
+            progress = [item for item in items if item[5] == "progress"]
+            for item in progress[: max(0, len(progress) - PROGRESS_LIMIT + 1)]:
+                items.remove(item)
+                self._queue.unfinished_tasks -= 1
 
     def _stop(self) -> dict:
         with self._lock:
@@ -124,18 +171,30 @@ class Daemon:
     def _run(self) -> None:
         while not self._closed.is_set():
             try:
-                generation, text, voice, engine_name, speed = self._queue.get(timeout=0.1)
+                generation, text, voice, engine_name, speed, _kind = self._queue.get(timeout=0.1)
             except queue.Empty:
                 continue
-            wav = self._synthesize(text, voice, engine_name, speed)
+            with self._lock:
+                self._generating = True
+            try:
+                wav = self._synthesize(text, voice, engine_name, speed)
+            finally:
+                with self._lock:
+                    self._generating = False
             if wav is None:
                 continue
             shown = _band_text(text)
             try:
                 if not self._current(generation):
                     continue
+                duration, levels = _duration(wav), _levels(wav)
                 with self._lock:
-                    self._speaking = {"text": shown, "started": time.monotonic(), "duration": _duration(wav)}
+                    self._speaking = {
+                        "text": shown,
+                        "started": time.monotonic(),
+                        "duration": duration,
+                        "levels": levels,
+                    }
                 self.player.play(wav)
                 while self.player.busy() and self._current(generation):
                     time.sleep(0.02)

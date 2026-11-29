@@ -21,6 +21,9 @@ def build_parser() -> argparse.ArgumentParser:
     cfg.add_argument("action", nargs="?", choices=["get", "set"], default="get")
     cfg.add_argument("key", nargs="?")
     cfg.add_argument("value", nargs="?")
+    say = sub.add_parser("say", help="speak a line now with the current settings")
+    say.add_argument("text", nargs="+")
+    sub.add_parser("stop", help="stop speech and clear the queue")
     for name in ("mute", "unmute"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--here", action="store_true", help="only this project directory")
@@ -120,8 +123,51 @@ def _status_json() -> int:
         "engine_setting": values["engine"],
         "speed": values["speed"],
         "sentences": values["sentences"],
+        "chars": values["chars"],
+        "progress": values["progress"],
+        "profiles": _profile_names(),
     })
     print(json.dumps(data))
+    return 0
+
+
+def _profile_names() -> list[str]:
+    from speakback import voices
+
+    try:
+        return sorted(voices.load_profiles())
+    except voices.VoiceError:
+        return []
+
+
+def _say(text: str) -> int:
+    from speakback import config, protocol
+
+    values, _error = config.load()
+    try:
+        protocol.send({
+            "cmd": "speak",
+            "text": text,
+            "voice": values["voice"] or None,
+            "engine": values["engine"],
+            "speed": values["speed"],
+        })
+    except protocol.DaemonUnavailable:
+        print("daemon: not running")
+        return 1
+    print("speaking")
+    return 0
+
+
+def _stop_speech() -> int:
+    from speakback import protocol
+
+    try:
+        protocol.send({"cmd": "stop"})
+    except protocol.DaemonUnavailable:
+        print("daemon: not running")
+        return 1
+    print("stopped")
     return 0
 
 
@@ -147,6 +193,10 @@ def main(argv: list[str] | None = None) -> int:
         return _status_json() if args.json else _status()
     if args.command == "config":
         return _config_command(args)
+    if args.command == "say":
+        return _say(" ".join(args.text))
+    if args.command == "stop":
+        return _stop_speech()
     if args.command in ("mute", "unmute"):
         return _mute_command(args)
 

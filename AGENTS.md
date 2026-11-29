@@ -7,7 +7,7 @@ speakback is a Python package that makes Claude Code speak a short summary of ea
 | Path | Holds |
 | --- | --- |
 | `src/speakback/cli.py` | The `speakback` command and its subcommands. |
-| `src/speakback/hooks.py` | The four Claude Code hook handlers. Each one exits 0. |
+| `src/speakback/hooks.py` | The five Claude Code hook handlers, and the per-turn state that keeps them from repeating a sentence. Each one exits 0. |
 | `src/speakback/cleaner.py` | Turns a markdown reply into speech text. |
 | `src/speakback/protocol.py` | JSON-lines messages over the Unix socket. |
 | `src/speakback/daemon.py` | The queue, the worker thread and `serve_daemon`. |

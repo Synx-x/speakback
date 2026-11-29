@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-EVENTS = ("SessionStart", "Stop", "UserPromptSubmit", "SessionEnd")
+EVENTS = ("SessionStart", "Stop", "UserPromptSubmit", "PostToolUse", "SessionEnd")
 
 
 class SettingsError(Exception):

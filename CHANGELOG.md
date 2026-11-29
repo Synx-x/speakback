@@ -4,6 +4,14 @@ All notable changes to speakback are listed here, newest first. The format follo
 
 ## [Unreleased]
 
+### Changed
+
+- A settings pane edits every setting live and shows what is speaking. Open it with `/speakback panel`, or with the band's `v: voice` button. The help skill is now `speakback-help`, so `/speakback` always reaches the command. `speakback say` and `speakback stop` back its test and stop buttons.
+- speakback speaks while Claude works. A new `PostToolUse` hook speaks the first sentence of each line Claude writes between tools, and the summary skips what was already said. `speakback config set progress false` turns it off. Run `speakback repair` to add the hook.
+- A summary ends on a whole sentence instead of a cut word.
+- Task notices and hook feedback no longer stop speech. Only a typed prompt does.
+- The status carries `levels` (loudness per 50 ms) while speaking and `generating` while the engine works.
+
 ### Added
 
 - Kokoro voice blends. The voice setting takes an inline blend such as `af_bella:0.5,af_heart:0.5`, or a profile name from `~/.config/speakback/voices.toml`. Weights are scaled to sum to 1.
