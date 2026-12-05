@@ -1,6 +1,6 @@
 [project]
 name = "speakback-f5"
-version = "0.1.0"
+version = "0.1.1"
 description = "F5-TTS voice cloning engine for speakback. Needs an NVIDIA GPU with at least 4 GB."
 requires-python = ">=3.12"
 dependencies = ["speakback"]

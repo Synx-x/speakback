@@ -1,0 +1,22 @@
+# speakback for herdr: a popup watcher that shows and controls the focused chat's speech.
+id = "local.speakback"
+name = "speakback"
+version = "0.2.0"
+min_herdr_version = "0.9.0"
+description = "Watch and control the speech of the focused Claude Code pane"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "watch"
+title = "speakback: watch this chat"
+description = "Open the speakback watcher over this pane"
+contexts = ["pane"]
+command = ["sh", "-c", "exec \"$HERDR_BIN_PATH\" plugin pane open --plugin local.speakback --entrypoint watcher --target-pane \"$HERDR_PANE_ID\""]
+
+[[panes]]
+id = "watcher"
+title = "speakback"
+placement = "popup"
+width = "70%"
+height = "60%"
+command = ["sh", "-c", "exec \"$HOME/.local/bin/speakback\" watch --herdr"]

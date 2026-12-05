@@ -143,3 +143,97 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await ui.unmount()
   })
 }
+
+const IDLE = { ...SPEAKING, speaking: null }
+
+async function mountBand($: any, on: any, status: unknown, surface: 'terminal' | 'desktop') {
+  stubCli(on, { value: status })
+  const clock = mock.clock(on) as unknown as { advance: (ms: number) => Promise<void> }
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ value: { cwd: e.cwd }, cwd: e.cwd }) as never)
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }) as never)
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'speakback', args: '', origin: { kind: 'composer' }, presentation: {} } as never)
+  const ui = await $.ui.mount({ plugin: 'speakback', surface, component: 'AbovePrompt', props: { hasSurvey: false, bodyColumns: 60 } as never })
+  return { ui, clock }
+}
+
+test('an idle unmuted band draws the waveform row on the terminal and animates without the pane', async ($, on) => {
+  const blits: string[] = []
+  on('ui.blit', (_: unknown, e: { requestId: string }) => {
+    blits.push(e.requestId)
+    return { value: {} } as never
+  })
+  const { ui, clock } = await mountBand($, on, IDLE, 'terminal')
+  expect(await ui.find({ type: 'Raster' } as never)).toBeDefined()
+  expect(await ui.find({ text: /ready$/ })).toBeUndefined()
+  expect(await ui.find({ text: /voice/, type: 'Button' } as never)).toBeDefined()
+  await clock.advance(300)
+  expect(blits.length).toBeGreaterThan(0)
+  expect(blits.every(id => id !== 'speakback')).toBe(true)
+  await ui.unmount()
+})
+
+test('an idle unmuted band shows the ready row on desktop', async ($, on) => {
+  const { ui } = await mountBand($, on, IDLE, 'desktop')
+  expect(await ui.find({ type: 'Raster' } as never)).toBeUndefined()
+  expect(await ui.find({ text: /^─ voice    kokoro · default · 1x · ready$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+for (const surface of ['terminal', 'desktop'] as const) {
+  test(`a muted band in auto draws nothing and stops animating (${surface})`, async ($, on) => {
+    let blits = 0
+    on('ui.blit', () => {
+      blits++
+      return { value: {} } as never
+    })
+    const { ui, clock } = await mountBand($, on, { ...IDLE, muted: true }, surface)
+    expect(await ui.find({ type: 'Raster' } as never)).toBeUndefined()
+    expect(await ui.find({ text: /muted|ready/ })).toBeUndefined()
+    await clock.advance(300)
+    expect(blits).toBe(0)
+    await ui.unmount()
+  })
+}
+
+test('a muted band set to on still draws its waveform row on the terminal', async ($, on) => {
+  const { ui } = await mountBand($, on, { ...IDLE, muted: true, band: 'on' }, 'terminal')
+  expect(await ui.find({ type: 'Raster' } as never)).toBeDefined()
+  await ui.unmount()
+})
+
+async function pollingBand($: any, on: any, current: { value: unknown }) {
+  const polls = { count: 0 }
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    if (e.argv.includes('--json')) polls.count++
+    return { value: { exitCode: 0, stdout: JSON.stringify(current.value), stderr: '' } } as never
+  })
+  const clock = mock.clock(on) as unknown as { advance: (ms: number) => Promise<void> }
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ value: { cwd: e.cwd }, cwd: e.cwd }) as never)
+  on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }) as never)
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ plugin: 'speakback', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, bodyColumns: 60 } as never })
+  // Past the 15 s watch that follows session start.
+  await clock.advance(20000)
+  return { ui, clock, polls }
+}
+
+test('a visible band keeps polling while idle, so speech that starts elsewhere shows', async ($, on) => {
+  const current = { value: IDLE as unknown }
+  const { ui, clock, polls } = await pollingBand($, on, current)
+  const before = polls.count
+  current.value = WITH_LEVELS
+  await clock.advance(5000)
+  expect(polls.count).toBeGreaterThan(before)
+  expect(await ui.find({ text: /^┌ speaking "speakback is now live"$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a hidden band stops polling once the watch ends', async ($, on) => {
+  const current = { value: { ...IDLE, muted: true } as unknown }
+  const { ui, clock, polls } = await pollingBand($, on, current)
+  const before = polls.count
+  await clock.advance(10000)
+  expect(polls.count).toBe(before)
+  await ui.unmount()
+})

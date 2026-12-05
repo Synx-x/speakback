@@ -93,11 +93,11 @@ export function waveRow(levels: number[], elapsed: number, duration: number, col
 }
 
 /** The one row while the engine makes audio: a dim ripple moving right. */
-export function rippleRow(phase: number, queued: number, columns: number): Cells {
+export function rippleRow(phase: number, queued: number, columns: number, label = '─ preparing '): Cells {
   const tail = queued > 0 ? `   ${queued} queued` : ''
   const width = Math.max(8, columns - PREFIX - tail.length)
   const cells: Cells = []
-  put(cells, '─ preparing ', DIM)
+  put(cells, label.padEnd(PREFIX), DIM)
   const crest = Math.floor(phase * 12) % (width + 8)
   for (let col = 0; col < width; col++) {
     const d = Math.abs(col - crest + 4)
@@ -116,15 +116,68 @@ function mix(a: number, b: number, t: number): number {
   return ch(16) | ch(8) | ch(0)
 }
 
-/** The one quiet row while idle: a breathing dot, the voice, and the last line for 30 s. */
+/** The idle wave keeps at least this many columns before the last line may join the tail. */
+const IDLE_WAVE_MIN = 16
+
+/**
+ * The one quiet row while idle: a breathing dot, a low wave that drifts and swells with the
+ * breath, then the voice, and the last line for 30 s when it fits.
+ */
 export function idleRow(s: VoiceStatus, phase: number, nowSeconds: number, columns: number): Cells {
   const breath = (1 - Math.cos((phase / 3) * 2 * Math.PI)) / 2
+  const voice = `   ${s.engine_setting} · ${s.voice} · ${s.speed}x`
+  const last = s.last && nowSeconds - s.last.at < 30 ? `   "${s.last.text}"` : ''
+  const tail = columns - PREFIX - voice.length - last.length >= IDLE_WAVE_MIN ? voice + last : voice
+  const width = Math.max(8, columns - PREFIX - tail.length)
   const cells: Cells = []
   put(cells, '─ ', DIM)
   put(cells, '◉', mix(DIM, ACCENT, breath))
-  put(cells, ` ${s.engine_setting} · ${s.voice} · ${s.speed}x · ready`, SOFT)
-  if (s.last && nowSeconds - s.last.at < 30) put(cells, `   "${s.last.text}"`, DIM)
+  put(cells, ' ready'.padEnd(PREFIX - 3), SOFT)
+  for (let col = 0; col < width; col++) {
+    const swell = (1 + Math.sin(col * 0.45 - phase * 2)) / 2
+    const level = (0.08 + 0.22 * breath) * swell
+    put(cells, bar(level), mix(DIM, SOFT, swell * breath))
+  }
+  put(cells, voice, SOFT)
+  if (tail !== voice) put(cells, last, DIM)
   return pad(cells, columns)
+}
+
+/** The one flat row of a daemon that cannot speak: down, or muted. A dim line with a dot at rest. */
+export function quietRow(label: string, color: number, columns: number): Cells {
+  const cells: Cells = []
+  put(cells, '─ ', DIM)
+  put(cells, '○', color)
+  put(cells, ` ${label}`, color)
+  return pad(cells, columns)
+}
+
+/** The one row of a clip paused part way: the pause mark, where it stopped, and its text. */
+export function pausedRow(paused: { at: number; text: string }, columns: number): Cells {
+  const cells: Cells = []
+  put(cells, '─ ', DIM)
+  put(cells, '⏸', ACCENT)
+  put(cells, ` paused at ${seconds(paused.at)}`.padEnd(PREFIX + 6), SOFT)
+  put(cells, `"${paused.text}"`, DIM)
+  return pad(cells, columns)
+}
+
+/**
+ * The row for every state of the voice, so a pane that is always open always shows something:
+ * the wave while speaking, a ripple while the engine makes audio, where a paused clip stopped,
+ * a breathing dot over a low wave at rest, and a flat line when muted or down. `elapsed` is the clip position the caller extrapolated.
+ */
+export function stateRow(s: VoiceStatus | null, now: number, elapsed: number, columns: number): Cells {
+  if (!s || s.down) return quietRow('daemon down', 0xff6b80, columns)
+  const sp = s.speaking
+  if (sp?.levels?.length && sp.duration) {
+    return waveRow(sp.levels, Math.min(elapsed, sp.duration), sp.duration, columns)
+  }
+  if (sp) return rippleRow(now / 1000, s.queued, columns, '─ speaking')
+  if (s.generating) return rippleRow(now / 1000, s.queued, columns)
+  if (s.paused) return pausedRow(s.paused, columns)
+  if (s.muted || s.muted_here) return quietRow(s.muted ? 'muted everywhere' : 'muted in this project', 0xff6b80, columns)
+  return idleRow(s, now / 1000, now / 1000, columns)
 }
 
 /** Packs cells as RasterProps wants them: base64 of little-endian u32 triplets. */

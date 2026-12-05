@@ -11,6 +11,8 @@ speakback is a Python package that makes Claude Code speak a short summary of ea
 | `src/speakback/cleaner.py` | Turns a markdown reply into speech text. |
 | `src/speakback/protocol.py` | JSON-lines messages over the Unix socket. |
 | `src/speakback/daemon.py` | The queue, the worker thread and `serve_daemon`. |
+| `src/speakback/history.py` | The kept clips and pending full replies behind the timeline. |
+| `src/speakback/timing.py` | Estimated word times for live follow. |
 | `src/speakback/lifecycle.py` | Decides when the daemon may exit. |
 | `src/speakback/engines/` | The `Engine` interface and the Kokoro CPU engine. |
 | `src/speakback/plugins.py` | Entry-point discovery for engines and voice packs. |

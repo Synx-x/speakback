@@ -1,6 +1,6 @@
 {
   "name": "speakback",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Voice band, status line and /speakback command for the speakback text-to-speech daemon",
   "types": "./types/index.d.ts"
 }

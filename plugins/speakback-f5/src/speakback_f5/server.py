@@ -38,6 +38,14 @@ from f5_tts.infer.utils_infer import (
     preprocess_ref_audio_text,
 )
 from f5_tts.model import DiT
+import f5_tts.infer.utils_infer as _utils_infer
+from concurrent.futures import ThreadPoolExecutor as _ThreadPoolExecutor
+from functools import partial as _partial
+
+# infer_batch_process runs a long text's chunks on threads that share one model, and the model
+# keeps a single text-embedding cache. Parallel chunks overwrite each other's cache, and a crash
+# leaves a stale one that breaks every later request. One worker keeps the chunks in turn.
+_utils_infer.ThreadPoolExecutor = _partial(_ThreadPoolExecutor, max_workers=1)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -156,6 +164,8 @@ def _handle(conn: socket.socket, lock: threading.Lock) -> None:
 
         with lock:  # one GPU job at a time
             model, vocoder = _get_model()
+            # A request that failed part way leaves its text embedding cached: start clean.
+            model.transformer.clear_cache()
             audio_np, sr, _ = infer_process(
                 ref_audio_proc, ref_text_proc, text,
                 model, vocoder,

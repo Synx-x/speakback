@@ -76,7 +76,7 @@ def test_run_uses_the_engine_named_in_speakback_engine(monkeypatch):
     monkeypatch.setenv("SPEAKBACK_ENGINE", "f5")
     monkeypatch.setattr(plugins, "select_engine", lambda name: chosen.setdefault("name", name) and __import__("types").SimpleNamespace(name=name))
     monkeypatch.setattr(daemon, "serve_daemon", lambda d: chosen.setdefault("served", True))
-    monkeypatch.setattr(daemon.Daemon, "__init__", lambda self, engine, player, lifecycle=None, fallback=None, resolve=None: None)
+    monkeypatch.setattr(daemon.Daemon, "__init__", lambda self, engine, player, lifecycle=None, fallback=None, resolve=None, history=None, badges=None: None)
     assert cli._run_daemon() == 0
     assert chosen == {"name": "f5", "served": True}
 
@@ -138,6 +138,9 @@ def test_status_json_carries_every_setting_the_panel_edits(capsys, tmp_path, mon
     assert data["progress"] is True
     assert data["chars"] == 320
     assert data["profiles"] == ["warm"]
+    assert data["progress_sentences"] == 1
+    assert data["questions"] is True
+    assert isinstance(data["voices"], dict)
 
 
 def test_say_and_stop_report_a_missing_daemon(capsys, monkeypatch):
@@ -150,3 +153,45 @@ def test_say_and_stop_report_a_missing_daemon(capsys, monkeypatch):
     assert cli.main(["say", "hello"]) == 1
     assert cli.main(["stop"]) == 1
     assert capsys.readouterr().out.count("not running") == 2
+
+
+def test_status_json_with_a_session_adds_its_clips(capsys, monkeypatch):
+    import json
+
+    from speakback import cli, protocol
+
+    sent = []
+
+    def fake(command, timeout=1.0):
+        sent.append(command)
+        if command["cmd"] == "history":
+            return {"ok": True, "clips": [{"id": "c1", "session": command["session"]}]}
+        return {"ok": True, "speaking": None, "last": None, "queued": 0, "paused": None}
+
+    monkeypatch.setattr(protocol, "send", fake)
+    cli.main(["status", "--json", "--session", "s1"])
+    data = json.loads(capsys.readouterr().out)
+    assert data["clips"] == [{"id": "c1", "session": "s1"}]
+    cli.main(["status", "--json"])
+    assert "clips" not in json.loads(capsys.readouterr().out)
+
+
+def test_playback_commands_reach_the_daemon(capsys, monkeypatch):
+    from speakback import cli, protocol
+
+    sent = []
+
+    def fake(command, timeout=1.0):
+        sent.append(command)
+        return {"ok": command["cmd"] != "resume", "error": "nothing paused"}
+
+    monkeypatch.setattr(protocol, "send", fake)
+    assert cli.main(["play", "c1", "--follow", "--at", "2.5"]) == 0
+    assert cli.main(["pause"]) == 0
+    assert cli.main(["resume"]) == 2
+    assert cli.main(["forget", "c1"]) == 0
+    assert cli.main(["regen", "c1"]) == 0
+    assert sent[0] == {"cmd": "play", "id": "c1", "follow": True, "at": 2.5}
+    assert [c["cmd"] for c in sent] == ["play", "pause", "resume", "forget", "regen"]
+    assert sent[-1]["engine"] == "kokoro" and "speed" in sent[-1]
+    assert "nothing paused" in capsys.readouterr().err

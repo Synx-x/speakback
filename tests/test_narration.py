@@ -121,3 +121,66 @@ def test_a_single_overlong_sentence_is_cut_at_a_word_with_an_ellipsis():
     text = "word " * 40
     spoken = clean_for_speech(text, max_sentences=3, max_chars=30)
     assert spoken.endswith("…") and len(spoken) <= 31
+
+
+def test_progress_mode_speaks_more_sentences_or_the_whole_text(sent, tmp_path, monkeypatch):
+    from speakback import config
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    t = tmp_path / "t.jsonl"
+    write(t, [user("go"), said("a", "One thing. Two things. Three things. Four things."), tool_use("b")])
+    config.set_value("progress_sentences", "2")
+    run_hook("PostToolUse", payload(t, session_id="two"), send=sent.send)
+    assert sent.calls[-1]["text"] == "One thing. Two things."
+    config.set_value("progress_sentences", "0")
+    run_hook("PostToolUse", payload(t, session_id="whole"), send=sent.send)
+    assert sent.calls[-1]["text"] == "One thing. Two things. Three things. Four things."
+
+
+QUESTIONS = {
+    "questions": [
+        {
+            "question": "Which tree?",
+            "multiSelect": False,
+            "options": [{"label": "docs only (Recommended)"}, {"label": "everything"}],
+        }
+    ]
+}
+
+
+def test_a_question_is_read_with_its_options_before_it_is_shown(sent, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    run_hook(
+        "PreToolUse",
+        {"session_id": "q", "cwd": "/tmp", "tool_name": "AskUserQuestion", "tool_input": QUESTIONS},
+        send=sent.send,
+    )
+    assert sent.calls[0] == {"cmd": "stop"}
+    spoken = sent.calls[1]
+    assert spoken["kind"] == "question"
+    assert spoken["text"] == "Which tree? Option 1: docs only, recommended. Option 2: everything."
+
+
+def test_the_answer_is_read_back_and_not_taken_for_progress(sent, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    t = tmp_path / "t.jsonl"
+    write(t, [user("go"), said("a", "Asking now."), tool_use("b")])
+    run_hook(
+        "PostToolUse",
+        payload(t, tool_name="AskUserQuestion", tool_response={"answers": {"Which tree?": "everything"}}),
+        send=sent.send,
+    )
+    assert [c.get("text") for c in sent.calls if c.get("cmd") == "speak"] == ["You chose everything."]
+
+
+def test_questions_stay_silent_when_the_setting_is_off(sent, tmp_path, monkeypatch):
+    from speakback import config
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    config.set_value("questions", "false")
+    run_hook(
+        "PreToolUse",
+        {"session_id": "q", "cwd": "/tmp", "tool_name": "AskUserQuestion", "tool_input": QUESTIONS},
+        send=sent.send,
+    )
+    assert sent.calls == []
