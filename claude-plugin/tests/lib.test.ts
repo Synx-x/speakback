@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { VoiceStatus } from '../types'
-import { bandRows, commandArgvs, isActive, progressBar, statusText } from '../hooks/lib'
+import { bandRows, bandVisible, commandArgvs, isActive, nextProgressSteps, progressBar, progressLength, statusText } from '../hooks/lib'
 
 const idle: VoiceStatus = {
   ok: true,
@@ -42,17 +42,47 @@ test('speaking shows the kit-style rows with progress, queue and voice', async (
   ])
 })
 
-test('idle and healthy hides the band in auto and shows one row when on', async () => {
-  expect(bandRows(idle)).toEqual([])
+test('idle and unmuted shows the ready row in auto and on, and nothing when off', async () => {
+  expect(bandRows(idle)).toEqual(['─ voice    kokoro · default · 1x · ready'])
   expect(bandRows({ ...idle, band: 'on' })).toEqual(['─ voice    kokoro · default · 1x · ready'])
   expect(bandRows({ ...speaking, band: 'off' })).toEqual([])
 })
 
-test('muted here shows a single muted row', async () => {
-  expect(bandRows({ ...idle, muted_here: true })).toEqual([
+test('muted hides the band in auto and shows a single muted row when on', async () => {
+  expect(bandRows({ ...idle, muted_here: true })).toEqual([])
+  expect(bandRows({ ...idle, muted: true })).toEqual([])
+  expect(bandRows({ ...idle, muted_here: true, band: 'on' })).toEqual([
     '─ muted    this project · /speakback unmute here',
   ])
   expect(statusText({ ...idle, muted_here: true })).toBe('speakback: muted')
+})
+
+test('band visibility follows mute in auto, always in on, never in off, except a down daemon', async () => {
+  expect(bandVisible(null)).toBe(false)
+  expect(bandVisible(idle)).toBe(true)
+  expect(bandVisible({ ...idle, muted: true })).toBe(false)
+  expect(bandVisible({ ...idle, muted_here: true })).toBe(false)
+  expect(bandVisible({ ...idle, muted: true, band: 'on' })).toBe(true)
+  expect(bandVisible({ ...idle, band: 'off' })).toBe(false)
+  expect(bandVisible({ ...idle, band: 'off', down: true })).toBe(true)
+})
+
+test('with the waveform row, text rows drop what the waveform already shows', async () => {
+  const raster = { raster: true }
+  expect(bandRows(idle, raster)).toEqual([])
+  expect(bandRows({ ...idle, generating: true, queued: 2 }, raster)).toEqual([])
+  expect(bandRows({ ...idle, muted: true, band: 'on' }, raster)).toEqual([])
+  const withLevels = { ...speaking, speaking: { ...speaking.speaking!, levels: [0.4, 1, 0.6] } }
+  expect(bandRows(withLevels, raster)).toEqual([
+    '┌ speaking "speakback is now live on this machine…"',
+    '│ next     1 queued · type to stop',
+    '└ voice    kokoro · default · 1x · 3 sentences',
+  ])
+  // An older daemon sends no levels, so the waveform row has no clock and the text row keeps it.
+  expect(bandRows(speaking, raster)[0]).toBe('┌ speaking "speakback is now live on this machine…"   ●●●○○ 2s/4s')
+  expect(bandRows({ ...idle, config_error: 'bad' }, raster)).toEqual([
+    '─ config   config.toml is invalid, using defaults · /speakback config',
+  ])
 })
 
 test('down shows health and fix rows even when the band is off', async () => {
@@ -93,4 +123,19 @@ test('command arguments map to CLI calls', async () => {
   expect(commandArgvs('repair')).toEqual([['repair']])
   expect(commandArgvs('dance')).toBeUndefined()
   expect(commandArgvs('voice')).toBeUndefined()
+})
+
+test('progress and question commands map to CLI calls', async () => {
+  expect(commandArgvs('progress whole')).toEqual([['config', 'set', 'progress_sentences', '0']])
+  expect(commandArgvs('progress 2')).toEqual([['config', 'set', 'progress_sentences', '2']])
+  expect(commandArgvs('progress off')).toEqual([['config', 'set', 'progress', 'false']])
+  expect(commandArgvs('questions off')).toEqual([['config', 'set', 'questions', 'false']])
+  expect(commandArgvs('progress soon')).toBeUndefined()
+  expect(commandArgvs('questions')).toBeUndefined()
+})
+
+test('the progress length key steps first sentence, 2, 3, whole text, then around', async () => {
+  expect([1, 2, 3, 0].map(n => nextProgressSteps(n))).toEqual(['2', '3', '0', '1'])
+  expect(nextProgressSteps(undefined)).toBe('2')
+  expect([1, 2, 0].map(progressLength)).toEqual(['first sentence', '2 sentences', 'whole text'])
 })

@@ -118,7 +118,17 @@ def test_stop_is_silent_in_a_muted_project(sent, tmp_path):
     run_hook("Stop", payload, send=sent.send)
     assert sent.calls == []
     run_hook("Stop", {**load("Stop"), "cwd": str(tmp_path)}, send=sent.send)
-    assert len(sent.calls) == 1
+    assert [c["cmd"] for c in sent.calls] == ["keep", "speak"]
+
+
+def test_stop_files_the_whole_reply_beside_the_short_summary(sent, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    reply = "One. Two. Three. Four. Five. Six. Seven."
+    run_hook("Stop", {"last_assistant_message": reply, "session_id": "s1"}, send=sent.send)
+    keep, speak = sent.calls
+    assert keep["cmd"] == "keep" and keep["kind"] == "reply" and keep["text"] == reply
+    assert keep["session"] == "s1" and keep["turn"] == speak["turn"]
+    assert speak["cmd"] == "speak" and speak["text"] == "One. Two. Three."
 
 
 def test_stop_uses_configured_length_voice_and_speed(sent):
@@ -129,7 +139,12 @@ def test_stop_uses_configured_length_voice_and_speed(sent):
     config.set_value("speed", "1.5")
     config.set_value("engine", "f5")
     run_hook("Stop", {"last_assistant_message": "One. Two. Three."}, send=sent.send)
-    assert sent.last == {"cmd": "speak", "text": "One.", "voice": "am_adam", "engine": "f5", "speed": 1.5}
+    turn = sent.last.pop("turn")
+    assert sent.last == {
+        "cmd": "speak", "text": "One.", "voice": "am_adam", "engine": "f5", "speed": 1.5,
+        "session": "", "prompt": "",
+    }
+    assert len(turn) == 8
 
 
 def test_invalid_config_still_speaks_with_defaults(sent):
@@ -141,3 +156,14 @@ def test_invalid_config_still_speaks_with_defaults(sent):
     run_hook("Stop", {"last_assistant_message": "Still here."}, send=sent.send)
     assert sent.last["text"] == "Still here."
     assert sent.last["voice"] is None
+
+
+def test_a_typed_prompt_starts_a_response_its_speech_is_filed_under(sent):
+    payload = {"session_id": "s1", "prompt": "fix   the band\nplease"}
+    run_hook("UserPromptSubmit", payload, send=sent.send)
+    run_hook("Stop", {"session_id": "s1", "last_assistant_message": "Fixed it."}, send=sent.send)
+    first = sent.last
+    assert (first["session"], first["prompt"]) == ("s1", "fix the band please")
+    run_hook("UserPromptSubmit", {"session_id": "s1", "prompt": "next"}, send=sent.send)
+    run_hook("Stop", {"session_id": "s1", "last_assistant_message": "Done next."}, send=sent.send)
+    assert sent.last["prompt"] == "next" and sent.last["turn"] != first["turn"]

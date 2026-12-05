@@ -29,10 +29,12 @@ class FakeEngine:
 class FakePlayer:
     def __init__(self):
         self.played = []
+        self.starts = []
         self.stopped = 0
 
-    def play(self, wav):
+    def play(self, wav, start=0.0):
         self.played.append(wav)
+        self.starts.append(start)
 
     def stop(self):
         self.stopped += 1

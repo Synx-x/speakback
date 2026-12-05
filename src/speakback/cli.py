@@ -15,6 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
         cmd = sub.add_parser(name)
         if name == "status":
             cmd.add_argument("--json", action="store_true", help="machine-readable status for the band")
+            cmd.add_argument("--session", help="with --json, add this session's spoken clips")
     hook = sub.add_parser("hook")
     hook.add_argument("event")
     cfg = sub.add_parser("config", help="show or change settings")
@@ -24,6 +25,22 @@ def build_parser() -> argparse.ArgumentParser:
     say = sub.add_parser("say", help="speak a line now with the current settings")
     say.add_argument("text", nargs="+")
     sub.add_parser("stop", help="stop speech and clear the queue")
+    play = sub.add_parser("play", help="play a spoken clip again")
+    play.add_argument("id")
+    play.add_argument("--follow", action="store_true", help="then every later clip of its session")
+    play.add_argument("--at", type=float, default=0.0, help="start this many seconds in")
+    sub.add_parser("pause", help="pause speech where it is")
+    sub.add_parser("resume", help="resume paused speech")
+    history = sub.add_parser("history", help="list spoken clips")
+    history.add_argument("--session", help="only this session's clips")
+    history.add_argument("--json", action="store_true")
+    forget = sub.add_parser("forget", help="remove a clip from the history")
+    forget.add_argument("id")
+    regen = sub.add_parser("regen", help="make a clip again with the current voice, then play it")
+    regen.add_argument("id")
+    watch = sub.add_parser("watch", help="a terminal view of one chat's speech and timeline")
+    watch.add_argument("--session", help="the chat to watch; defaults to $SPEAKBACK_SESSION")
+    watch.add_argument("--herdr", action="store_true", help="follow the herdr pane that holds focus")
     for name in ("mute", "unmute"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--here", action="store_true", help="only this project directory")
@@ -96,15 +113,26 @@ def _run_daemon() -> int:
     cache = {engine.name: engine, "kokoro": fallback or engine}
 
     def resolve(name: str):
-        if name not in cache:
-            cache[name] = plugins.select_engine(name)
-        return cache[name]
+        if name in cache:
+            return cache[name]
+        chosen = plugins.select_engine(name)
+        # A fallback is not kept: the engine may come up later, and then it should be used.
+        if chosen.name == name:
+            cache[name] = chosen
+        return chosen
 
-    daemon.serve_daemon(daemon.Daemon(engine, MpvPlayer(), fallback=fallback, resolve=resolve))
+    from speakback.herdr import HerdrBadges, herdr_bin
+    from speakback.history import History
+
+    herdr = herdr_bin()
+    badges = HerdrBadges(herdr) if herdr else None
+    daemon.serve_daemon(
+        daemon.Daemon(engine, MpvPlayer(), fallback=fallback, resolve=resolve, history=History(), badges=badges)
+    )
     return 0
 
 
-def _status_json() -> int:
+def _status_json(session: str | None = None) -> int:
     import os
 
     from speakback import config, protocol
@@ -112,6 +140,8 @@ def _status_json() -> int:
     values, error = config.load()
     try:
         data = protocol.send({"cmd": "status"})
+        if session:
+            data["clips"] = protocol.send({"cmd": "history", "session": session}).get("clips", [])
     except protocol.DaemonUnavailable:
         data = {"ok": False, "down": True, "speaking": None, "last": None, "queued": 0}
     data.update({
@@ -125,10 +155,29 @@ def _status_json() -> int:
         "sentences": values["sentences"],
         "chars": values["chars"],
         "progress": values["progress"],
+        "progress_sentences": values["progress_sentences"],
+        "questions": values["questions"],
+        "follow": values["follow"],
         "profiles": _profile_names(),
+        "voices": _engine_voices(),
     })
     print(json.dumps(data))
     return 0
+
+
+def _engine_voices() -> dict[str, list[str]]:
+    """Voices each plugin engine offers, such as the cloned clips of F5."""
+    from speakback import plugins
+
+    found: dict[str, list[str]] = {}
+    try:
+        for name, engine in plugins.discover_engines().items():
+            names = getattr(engine, "voices", None)
+            if callable(names):
+                found[name] = list(names())
+    except Exception:
+        pass
+    return found
 
 
 def _profile_names() -> list[str]:
@@ -171,6 +220,46 @@ def _stop_speech() -> int:
     return 0
 
 
+def _voice_fields() -> dict:
+    from speakback import config
+
+    values, _error = config.load()
+    return {"voice": values["voice"] or None, "engine": values["engine"], "speed": values["speed"]}
+
+
+def _send(command: dict, done: str) -> int:
+    """Send one playback command and print what the daemon answered."""
+    from speakback import protocol
+
+    try:
+        reply = protocol.send(command)
+    except protocol.DaemonUnavailable:
+        print("daemon: not running")
+        return 1
+    if not reply.get("ok"):
+        print(f"speakback: {reply.get('error', 'refused')}", file=sys.stderr)
+        return 2
+    print(done)
+    return 0
+
+
+def _history(args) -> int:
+    from speakback import protocol
+
+    try:
+        clips = protocol.send({"cmd": "history", "session": args.session}).get("clips", [])
+    except protocol.DaemonUnavailable:
+        print("daemon: not running")
+        return 1
+    if args.json:
+        print(json.dumps(clips))
+        return 0
+    for clip in clips:
+        length = f"{clip['duration']}s" if clip.get("duration") else "?"
+        print(f"{clip['id']}  {clip['kind']:<8} {length:>6}  {clip['text'][:60]}")
+    return 0
+
+
 def _status() -> int:
     from speakback import protocol
 
@@ -190,7 +279,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         return _run_daemon()
     if args.command == "status":
-        return _status_json() if args.json else _status()
+        return _status_json(args.session) if args.json else _status()
+    if args.command == "play":
+        command = {"cmd": "play", "id": args.id, "follow": args.follow, "at": args.at}
+        return _send(command, "playing from here" if args.follow else "playing")
+    if args.command == "pause":
+        return _send({"cmd": "pause"}, "paused")
+    if args.command == "resume":
+        return _send({"cmd": "resume"}, "resumed")
+    if args.command == "forget":
+        return _send({"cmd": "forget", "id": args.id}, "removed")
+    if args.command == "regen":
+        return _send({"cmd": "regen", "id": args.id, **_voice_fields()}, "making it again")
+    if args.command == "history":
+        return _history(args)
+    if args.command == "watch":
+        from speakback import watch
+
+        return watch.run(args.session, args.herdr)
     if args.command == "config":
         return _config_command(args)
     if args.command == "say":

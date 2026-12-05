@@ -15,6 +15,9 @@ DEFAULTS = {
     "speed": 1.0,
     "band": "auto",
     "progress": True,
+    "progress_sentences": 1,
+    "questions": True,
+    "follow": True,
 }
 
 BAND_MODES = ("auto", "on", "off")
@@ -64,7 +67,7 @@ def _validate(key: str, raw: str):
             return raw.lower() in ("true", "on", "yes")
         if isinstance(default, int):
             value = int(raw)
-            limits = {"sentences": (1, 20), "chars": (40, 2000)}[key]
+            limits = {"sentences": (1, 20), "chars": (40, 2000), "progress_sentences": (0, 20)}[key]
         elif isinstance(default, float):
             value = float(raw)
             limits = (0.5, 2.0)

@@ -7,7 +7,9 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-EVENTS = ("SessionStart", "Stop", "UserPromptSubmit", "PostToolUse", "SessionEnd")
+EVENTS = ("SessionStart", "Stop", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
+# Events that fire for every tool call run only for the tools named here.
+MATCHERS = {"PreToolUse": "AskUserQuestion"}
 
 
 class SettingsError(Exception):
@@ -93,7 +95,10 @@ def install_hooks(settings_path: Path, exe: Path | None = None) -> list[str]:
         if current == [wanted]:
             continue
         groups[:] = _without_ours(groups, event)
-        groups.append({"hooks": [{"type": "command", "command": wanted, "timeout": 10}]})
+        group = {"hooks": [{"type": "command", "command": wanted, "timeout": 10}]}
+        if event in MATCHERS:
+            group = {"matcher": MATCHERS[event], **group}
+        groups.append(group)
         changes.append(f"{'updated' if current else 'added'} {event} hook")
     if changes:
         _write(settings_path, data)

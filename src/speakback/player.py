@@ -5,7 +5,7 @@ from typing import Protocol
 
 
 class Player(Protocol):
-    def play(self, wav: Path) -> None: ...
+    def play(self, wav: Path, start: float = 0.0) -> None: ...
 
     def stop(self) -> None: ...
 
@@ -16,10 +16,11 @@ class MpvPlayer:
     def __init__(self) -> None:
         self._proc: subprocess.Popen | None = None
 
-    def play(self, wav: Path) -> None:
+    def play(self, wav: Path, start: float = 0.0) -> None:
         self.stop()
+        seek = [f"--start={start:.2f}"] if start > 0 else []
         self._proc = subprocess.Popen(
-            ["mpv", "--no-terminal", "--no-video", "--title=speakback", str(wav)],
+            ["mpv", "--no-terminal", "--no-video", "--title=speakback", *seek, str(wav)],
             stdin=subprocess.DEVNULL,
         )
 

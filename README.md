@@ -81,6 +81,12 @@ flowchart LR
 | `speakback status` | Shows whether the daemon runs and how much speech is queued. |
 | `speakback run` | Runs the daemon in the foreground, for debugging. |
 | `speakback uninstall` | Removes the hooks and the unit. Models and voices stay. |
+| `speakback history [--session ID]` | Lists the spoken clips the daemon kept. |
+| `speakback play ID [--follow] [--at S]` | Plays a kept clip again. `--follow` goes on through every later clip of that session. |
+| `speakback pause` / `resume` | Pauses speech where it is, then plays on from there. |
+| `speakback regen ID` | Makes a kept clip again with the current voice, then plays it. |
+| `speakback forget ID` | Removes a kept clip. |
+| `speakback watch [--session ID] [--herdr]` | Shows one chat's speech and timeline in a terminal. `--herdr` takes the chat of the herdr pane it opens over. |
 
 `repair` never deletes models or voices. It refuses to edit a `settings.json` that is not valid JSON, and says why.
 
@@ -92,7 +98,7 @@ The `claude-plugin/` folder is a Claude Code mod. The mod draws a band above the
 /plugin install speakback --marketplace Synx-x/speakback
 ```
 
-The band shows only while something needs you, in the same style as other bands:
+The band shows unless you mute speech, in the same style as other bands. On the terminal, the band's top row shows the voice state. The band draws a breathing dot over a low drifting wave at rest and a ripple while the engine makes audio. The band draws a live waveform while speech plays and a red line when the daemon is down. During speech, the band adds text rows for the reply and the queue:
 
 ```text
 ┌ speaking "speakback is now live on this machine…"   ●●●○○ 2s/4s
@@ -110,8 +116,37 @@ The band shows only while something needs you, in the same style as other bands:
 | `/speakback engine kokoro\|f5` | Picks the engine. |
 | `/speakback length <sentences> [chars]` | Sets how much of each reply is spoken. |
 | `/speakback speed <0.5-2.0>` | Sets the speaking rate. |
-| `/speakback band auto\|on\|off` | Shows the band while active, always, or never. |
+| `/speakback band auto\|on\|off` | Shows the band while unmuted, always, or never. A down daemon shows in every mode. |
 | `/speakback doctor` / `repair` | Checks the install, or fixes it. |
+
+### Timeline
+
+The pane's timeline lists every clip this chat spoke. Clips are grouped under the prompt that started each response, on a rail:
+
+```text
+ ◆ fix the idle waveform ························ 2m ago
+ │
+ ├─○ working  ▁▁▄▅▆▆▁▃   1.2s  Reading the wave code.
+ ├─● reply    ▁▅▆▅▅▅▂▂   2.6s  The idle row now draws a…
+ │
+ ◆ add a timeline to the pane ··················· 1m ago
+ │
+ ╰─▶ reply    ▁▂▄▄▃▅▅▃   1.6s  The pane has a timeline …
+```
+
+Each clip shows its kind, a waveform of its audio, its length and its text. `▶` marks the clip playing, and its waveform fills orange as it plays. `⏸` marks a paused clip, and `●` the picked one. A clip that a fallback engine made names that engine, because it is not in the voice you asked for.
+
+Press `j` and `k` to pick a clip. Press Enter or `c` to play from that clip through the rest of the chat. Press `a` to play only that clip, `w` to make it again with the current voice, and `z` to remove it. `h` pauses and resumes. The daemon keeps the last 300 clips in `~/.cache/speakback/history/`.
+
+Each response also gets a `full` entry: the whole reply, not only the summary spoken live. A full entry is text until you first play it, and then the daemon makes and keeps its audio, with the voice and engine set when the reply came. Playing from a full entry goes on through the later full entries, and playing from a live clip goes on through the later live clips.
+
+### Live follow
+
+With live follow on, the reply being spoken lights each word in the chat itself, as the voice reads it. Words still to come are dimmed. Each clip that starts playing also becomes the timeline's selection, and pressing play from the timeline scrolls the chat to that reply. Claude Code scrolls the chat for a mod only while it answers a press, so follow cannot scroll the chat by itself as speech goes on. Word times are estimated from syllables, pauses at punctuation and the clip's quiet ends, because the engines give no timestamps. Press `u` in the pane, or run `speakback config set follow false`, to turn it off.
+
+### herdr
+
+The `herdr-plugin/` folder adds a speakback watcher to herdr. Press `prefix+s` and a popup opens over the focused pane, with the clip playing and that chat's timeline. The daemon also badges the pane whose chat is speaking. See `herdr-plugin/README.md` to install it.
 
 The same settings live in `~/.config/speakback/config.toml`. The `speakback config`, `speakback mute` and `speakback unmute` commands edit them from a shell. A change applies to the next reply.
 
